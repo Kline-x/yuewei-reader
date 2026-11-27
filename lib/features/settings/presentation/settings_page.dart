@@ -9,10 +9,12 @@ import '../../../design_system/feedback/app_feedback.dart';
 import '../../../design_system/tokens/soft_metrics.dart';
 import '../../../design_system/tokens/soft_tokens.dart';
 import '../../reader/presentation/reader_settings_provider.dart';
+import '../../shelf/data/shelf_auto_update_scheduler.dart';
 import '../../tts/tts_controller.dart';
 import '../../update/app_update_dialog.dart';
 import '../../update/app_update_models.dart';
 import '../../update/app_update_service.dart';
+import 'settings_auto_update_card.dart';
 import 'settings_sections.dart';
 import 'settings_tiles.dart';
 
@@ -74,12 +76,30 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
+  Future<void> _handleRunShelfAutoUpdate() async {
+    final res = await ref
+        .read(shelfAutoUpdateControllerProvider.notifier)
+        .runNow(force: true);
+    if (!mounted) return;
+    if (res.updated > 0) {
+      final suffix =
+          res.precachedBooks > 0 ? ' · 已预缓 ${res.precachedBooks} 部最新章节' : '';
+      AppFeedback.showToast(context, '追更完成 · 发现 ${res.updated} 部更新$suffix');
+    } else if (res.checked > 0) {
+      AppFeedback.showToast(context, '书架连载均已是最新章节');
+    } else {
+      AppFeedback.showToast(context, '当前暂无可检查的在线连载书');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = SoftTokens.of(context);
     final db = ref.watch(appDatabaseProvider);
     final themeConfig = ref.watch(themeConfigProvider);
     final readerCfg = ref.watch(readerSettingsProvider);
+    final autoUpdateState = ref.watch(shelfAutoUpdateControllerProvider);
+    final autoUpdateCtrl = ref.read(shelfAutoUpdateControllerProvider.notifier);
     final updateState = ref.watch(appUpdateControllerProvider);
     final hasTtsCapsule =
         ref.watch(ttsControllerProvider.select((s) => s.isActive));
@@ -118,7 +138,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   .copyWith(color: tokens.textPrimary),
             ),
             const SizedBox(height: SoftSpacing.lg),
-            SettingsRealtimeStatsRow(db: db),
+            SettingsRealtimeStatsRow(
+              db: db,
+              onTapStats: () => context.push('/stats'),
+            ),
             const SizedBox(height: SoftSpacing.xl),
             const SettingsSectionHeader(title: '全局主题与意境'),
             const SizedBox(height: SoftSpacing.sm),
@@ -178,6 +201,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   ),
                 ],
               ),
+            ),
+            const SizedBox(height: SoftSpacing.xl),
+            const SettingsSectionHeader(title: '自动追更与预缓'),
+            const SizedBox(height: SoftSpacing.sm),
+            SettingsAutoUpdateCard(
+              state: autoUpdateState,
+              onToggleEnabled: autoUpdateCtrl.setEnabled,
+              onSelectInterval: autoUpdateCtrl.setIntervalHours,
+              onToggleWifiOnly: autoUpdateCtrl.setWifiOnlyPrecache,
+              onRunNow: _handleRunShelfAutoUpdate,
             ),
             const SizedBox(height: SoftSpacing.xl),
             const SettingsSectionHeader(title: '书源、备份与云同步'),

@@ -1,11 +1,113 @@
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/storage/chapter_file_store.dart';
 import '../../sources/data/source_repository.dart';
 import '../../sources/engine/source_crawler_service.dart';
 import 'chapter_cache_migrator.dart';
 
-/// 书架在线连载追更批量核查器（自动跳过本地藏书，并发度 ≤ 4，≤ 160 行）
+const String kPrefAutoUpdateEnabled = 'auto_update_enabled';
+const String kPrefAutoUpdateIntervalHours = 'auto_update_interval_hours';
+const String kPrefAutoPrecacheWifiOnly = 'auto_precache_wifi_only';
+const String kPrefAutoUpdateLastRunMs = 'auto_update_last_run_ms';
+const List<int> kAutoUpdateIntervalOptions = [6, 12, 24];
+const int kAutoPrecacheLatestChapterCount = 3;
+
+enum ShelfAutoUpdateOutcome { completed, skippedDisabled, skippedCooldown, cancelled }
+
+/// 自动追更执行汇总结果
+@immutable
+class ShelfAutoUpdateRunResult {
+  const ShelfAutoUpdateRunResult({
+    required this.outcome,
+    this.checked = 0,
+    this.updated = 0,
+    this.precachedBooks = 0,
+    this.skippedPrecacheNonWifi = false,
+  });
+
+  final ShelfAutoUpdateOutcome outcome;
+  final int checked;
+  final int updated;
+  final int precachedBooks;
+  final bool skippedPrecacheNonWifi;
+}
+
+/// 自动追更配置与运行状态快照
+@immutable
+class ShelfAutoUpdateState {
+  const ShelfAutoUpdateState({
+    this.enabled = true,
+    this.intervalHours = 6,
+    this.wifiOnlyPrecache = true,
+    this.lastRunMs,
+    this.isRunning = false,
+  });
+
+  final bool enabled;
+  final int intervalHours;
+  final bool wifiOnlyPrecache;
+  final int? lastRunMs;
+  final bool isRunning;
+
+  ShelfAutoUpdateState copyWith({
+    bool? enabled,
+    int? intervalHours,
+    bool? wifiOnlyPrecache,
+    int? lastRunMs,
+    bool? isRunning,
+  }) =>
+      ShelfAutoUpdateState(
+        enabled: enabled ?? this.enabled,
+        intervalHours: intervalHours ?? this.intervalHours,
+        wifiOnlyPrecache: wifiOnlyPrecache ?? this.wifiOnlyPrecache,
+        lastRunMs: lastRunMs ?? this.lastRunMs,
+        isRunning: isRunning ?? this.isRunning,
+      );
+
+  /// 格式化上次自动追更相对时间文案
+  String formatLastRunLabel({DateTime? now}) {
+    final ms = lastRunMs;
+    if (ms == null || ms <= 0) return '尚未检查';
+    final diff = (now ?? DateTime.now())
+        .difference(DateTime.fromMillisecondsSinceEpoch(ms));
+    if (diff.isNegative || diff.inMinutes < 1) return '刚刚';
+    if (diff.inHours < 1) return '${diff.inMinutes} 分钟前';
+    if (diff.inHours < 24) return '${diff.inHours} 小时前';
+    return '${diff.inDays} 天前';
+  }
+}
+
+/// 单本在线书追更命中明细（供冷启动预缓等下游调度消费）
+@immutable
+class ShelfBookUpdateHit {
+  const ShelfBookUpdateHit({
+    required this.bookId,
+    required this.title,
+    required this.totalChapters,
+  });
+
+  final String bookId;
+  final String title;
+  final int totalChapters;
+}
+
+/// 书架追更批量核查结果汇总
+@immutable
+class ShelfCheckResult {
+  const ShelfCheckResult({
+    required this.checked,
+    required this.updated,
+    required this.updatedBooks,
+  });
+
+  final int checked;
+  final int updated;
+  final List<ShelfBookUpdateHit> updatedBooks;
+}
+
+/// 书架在线连载追更批量核查器（自动跳过本地藏书，并发度 ≤ 4，≤ 200 行）
 class ShelfUpdateChecker {
   ShelfUpdateChecker({
     required this.db,
@@ -24,6 +126,16 @@ class ShelfUpdateChecker {
 
   /// 批量检查书架在线书更新并保留原有阅读进度与已缓存章节标记
   Future<({int checked, int updated})> checkAll() async {
+    final res = await checkAllDetailed();
+    return (checked: res.checked, updated: res.updated);
+  }
+
+  /// 批量检查书架在线连载书并返回具体更新书籍清单（置顶书籍优先核查）
+  Future<ShelfCheckResult> checkAllDetailed({
+    bool skipDisabledSources = false,
+    bool prioritizePinned = true,
+    CancelToken? cancelToken,
+  }) async {
     final shelfBooks = await db.getShelfBooks();
     final targets = shelfBooks
         .where(
@@ -32,36 +144,74 @@ class ShelfUpdateChecker {
               b.bookUrl.trim().isNotEmpty,
         )
         .toList();
-    if (targets.isEmpty) return (checked: 0, updated: 0);
+    if (targets.isEmpty) {
+      return const ShelfCheckResult(checked: 0, updated: 0, updatedBooks: []);
+    }
+
+    if (prioritizePinned) {
+      targets.sort((a, b) {
+        if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+        return 0;
+      });
+    }
 
     final workerCount =
         targets.length < maxConcurrency ? targets.length : maxConcurrency;
     var cursor = 0;
     var checked = 0;
     var updated = 0;
+    final hits = <ShelfBookUpdateHit>[];
 
     Future<void> runWorker() async {
       while (true) {
+        if (cancelToken?.isCancelled ?? false) return;
         final idx = cursor++;
         if (idx >= targets.length) return;
-        final res = await _checkSingle(targets[idx]);
+        final res = await _checkSingle(
+          targets[idx],
+          skipDisabledSources: skipDisabledSources,
+          cancelToken: cancelToken,
+        );
         if (res.checked) checked++;
-        if (res.updated) updated++;
+        if (res.hit != null) {
+          updated++;
+          hits.add(res.hit!);
+        }
       }
     }
 
     await Future.wait(List.generate(workerCount, (_) => runWorker()));
-    return (checked: checked, updated: updated);
+    return ShelfCheckResult(
+      checked: checked,
+      updated: updated,
+      updatedBooks: List.unmodifiable(hits),
+    );
   }
 
-  Future<({bool checked, bool updated})> _checkSingle(Book book) async {
+  Future<({bool checked, ShelfBookUpdateHit? hit})> _checkSingle(
+    Book book, {
+    required bool skipDisabledSources,
+    CancelToken? cancelToken,
+  }) async {
     try {
+      if (cancelToken?.isCancelled ?? false) {
+        return (checked: false, hit: null);
+      }
       final rule = await sourceRepo.getRuleById(book.sourceId);
-      if (rule == null) return (checked: false, updated: false);
+      if (rule == null || (skipDisabledSources && !rule.enabled)) {
+        return (checked: false, hit: null);
+      }
 
-      final fetched = await crawler.fetchBookDetailAndToc(rule, book.bookUrl);
+      final fetched = await crawler.fetchBookDetailAndToc(
+        rule,
+        book.bookUrl,
+        cancelToken: cancelToken,
+      );
+      if (cancelToken?.isCancelled ?? false) {
+        return (checked: false, hit: null);
+      }
       final newChapters = fetched.chapters;
-      if (newChapters.isEmpty) return (checked: true, updated: false);
+      if (newChapters.isEmpty) return (checked: true, hit: null);
 
       final cleanedLatest = SourceCrawlerService.sanitizeLatestChapter(
         fetched.detail.latestChapter,
@@ -80,7 +230,7 @@ class ShelfUpdateChecker {
           resolvedTime != book.lastUpdateTime.trim();
 
       if (!hasNewCount && !latestChanged && !timeChanged) {
-        return (checked: true, updated: false);
+        return (checked: true, hit: null);
       }
 
       // 偏移章节先通过物理文件安全迁移对齐磁盘，再在同一事务中原子落库目录与书籍元数据
@@ -91,9 +241,13 @@ class ShelfUpdateChecker {
         newChapters: newChapters,
         fileStore: _fileStore,
       );
+      if (cancelToken?.isCancelled ?? false) {
+        return (checked: false, hit: null);
+      }
 
       await db.transaction(() async {
-        await (db.delete(db.chapters)..where((t) => t.bookId.equals(book.id))).go();
+        await (db.delete(db.chapters)..where((t) => t.bookId.equals(book.id)))
+            .go();
         if (rows.isNotEmpty) {
           await db.batch((b) {
             b.insertAll(db.chapters, rows, mode: InsertMode.insertOrReplace);
@@ -113,9 +267,16 @@ class ShelfUpdateChecker {
           ),
         );
       });
-      return (checked: true, updated: true);
+      return (
+        checked: true,
+        hit: ShelfBookUpdateHit(
+          bookId: book.id,
+          title: book.title,
+          totalChapters: newChapters.length,
+        ),
+      );
     } catch (_) {
-      return (checked: false, updated: false);
+      return (checked: false, hit: null);
     }
   }
 }

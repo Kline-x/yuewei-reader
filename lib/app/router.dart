@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../core/database/app_database.dart';
+import '../core/database/reading_stats_dao.dart';
 import '../design_system/components/ambient_background.dart';
 import '../design_system/components/sublime_floating_dock.dart';
 import '../design_system/feedback/app_feedback.dart';
@@ -13,8 +15,11 @@ import '../features/settings/presentation/settings_page.dart';
 import '../features/shelf/presentation/shelf_page.dart';
 import '../features/sources/domain/book_match_models.dart';
 import '../features/sources/presentation/sources_page.dart';
+import '../features/stats/domain/reading_stats_models.dart';
+import '../features/stats/presentation/reading_stats_page.dart';
 import '../features/sync/presentation/sync_and_backup_page.dart';
 import '../features/tts/global_tts_mini_capsule.dart';
+import '../features/tts/tts_controller.dart';
 import 'providers.dart';
 
 final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -57,6 +62,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
         ],
+      ),
+      GoRoute(
+        path: '/stats',
+        parentNavigatorKey: _rootNavigatorKey,
+        pageBuilder: (_, state) => CustomTransitionPage<void>(
+          key: state.pageKey,
+          transitionDuration: const Duration(milliseconds: 280),
+          reverseTransitionDuration: const Duration(milliseconds: 240),
+          child: const _StatsRoutePage(),
+          transitionsBuilder: (_, animation, _, child) {
+            return SlideTransition(
+              position: animation.drive(
+                Tween<Offset>(
+                  begin: const Offset(1.0, 0.0),
+                  end: Offset.zero,
+                ).chain(CurveTween(curve: Curves.easeOutCubic)),
+              ),
+              child: child,
+            );
+          },
+        ),
       ),
       GoRoute(
         path: '/sources',
@@ -205,6 +231,53 @@ class _RootShellState extends ConsumerState<RootShell> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _StatsRoutePage extends ConsumerStatefulWidget {
+  const _StatsRoutePage();
+
+  @override
+  ConsumerState<_StatsRoutePage> createState() => _StatsRoutePageState();
+}
+
+class _StatsRoutePageState extends ConsumerState<_StatsRoutePage> {
+  AppDatabase? _boundDb;
+  late Future<List<ReadingSessionSample>> Function() _loadSamples;
+  Stream<void>? _refreshSignal;
+
+  void _ensureBound(AppDatabase db) {
+    if (identical(_boundDb, db)) return;
+    _boundDb = db;
+    _loadSamples = () async {
+      final rows = await db.getAllReadingSessionSamples();
+      return rows
+          .map(
+            (e) => ReadingSessionSample(
+              bookId: e.bookId,
+              bookTitle: e.bookTitle,
+              bookAuthor: e.bookAuthor,
+              startedAtMs: e.startedAtMs,
+              durationSeconds: e.durationSeconds,
+            ),
+          )
+          .toList(growable: false);
+    };
+    _refreshSignal = db.watchReadingSessionSamples().map((_) {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final db = ref.watch(appDatabaseProvider);
+    _ensureBound(db);
+    final hasTtsCapsule =
+        ref.watch(ttsControllerProvider.select((s) => s.isActive));
+    return ReadingStatsPage(
+      loadSamples: _loadSamples,
+      refreshSignal: _refreshSignal,
+      hasTtsCapsule: hasTtsCapsule,
+      onOpenBook: (rank) => context.push('/reader/${rank.bookId}'),
     );
   }
 }
