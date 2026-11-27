@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import '../../../core/database/app_database.dart';
 import '../../../design_system/components/empty_error_view.dart';
 import '../../tts/tts_control_sheet.dart';
+import '../domain/annotation_styles.dart';
 import '../engine/page_models.dart';
 import '../engine/reader_page_slot.dart';
+import 'reader_annotation_controller.dart';
 import 'reader_overlay_bars.dart';
 import 'reader_pager_views.dart';
+import 'reader_selection_overlay.dart';
 
 /// 阅读器内容画布、加载/错误反馈与顶底悬浮菜单装配层
 class ReaderBodyView extends StatelessWidget {
@@ -56,6 +60,22 @@ class ReaderBodyView extends StatelessWidget {
     required this.onOpenSearch,
     required this.onToggleDark,
     required this.onOpenTypography,
+    this.annotationsByChapter = const {},
+    this.activeSelection,
+    this.activeAnnotationColor = AnnotationColor.amber,
+    this.activeAnnotationStyle = AnnotationStyle.highlight,
+    this.onLongPressPage,
+    this.onTryTapAnnotation,
+    this.onLongPressScrollAt,
+    this.onTapScrollAnnotation,
+    this.onClearSelection,
+    this.onScrollViewportChanged,
+    this.onDragSelectionStart,
+    this.onDragSelectionEnd,
+    this.onSelectAnnotationStyle,
+    this.onQuickHighlight,
+    this.onWriteSelectionNote,
+    this.onCopySelection,
   });
 
   final GlobalKey<ReaderPagerViewsState> pagerKey;
@@ -104,9 +124,24 @@ class ReaderBodyView extends StatelessWidget {
   final VoidCallback onOpenSearch;
   final VoidCallback onToggleDark;
   final VoidCallback onOpenTypography;
+  final Map<int, List<Annotation>> annotationsByChapter;
+  final ReaderTextSelection? activeSelection;
+  final AnnotationColor activeAnnotationColor;
+  final AnnotationStyle activeAnnotationStyle;
+  final ValueChanged<Offset>? onLongPressPage;
+  final bool Function(Offset localPos)? onTryTapAnnotation;
+  final void Function(int chapterIndex, int charOffset)? onLongPressScrollAt;
+  final ValueChanged<Annotation>? onTapScrollAnnotation;
+  final VoidCallback? onClearSelection, onScrollViewportChanged;
+  final ValueChanged<Offset>? onDragSelectionStart, onDragSelectionEnd;
+  final ValueChanged<AnnotationStyle>? onSelectAnnotationStyle;
+  final ValueChanged<AnnotationColor>? onQuickHighlight;
+  final VoidCallback? onWriteSelectionNote, onCopySelection;
 
   @override
   Widget build(BuildContext context) {
+    final sel = activeSelection;
+    final hasSel = sel != null;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -145,8 +180,42 @@ class ReaderBodyView extends StatelessWidget {
             onNeedAppendNextChapter: onNeedAppendNextChapter,
             onRequestPrevChapter: onRequestPrevChapter,
             onScrollChapterProgress: onScrollChapterProgress,
+            annotationsByChapter: annotationsByChapter,
+            hasActiveSelection: hasSel,
+            activeScrollSelection: (turnMode == PageTurnMode.scroll && hasSel)
+                ? (chapterIndex: sel.chapterIndex, start: sel.startOffset, end: sel.endOffset)
+                : null,
+            onLongPressPage: onLongPressPage,
+            onTryTapAnnotation: onTryTapAnnotation,
+            onLongPressScrollAt: onLongPressScrollAt,
+            onTapScrollAnnotation: onTapScrollAnnotation,
+            onClearSelection: onClearSelection,
+            onScrollViewportChanged: onScrollViewportChanged,
           ),
         if (!menuVisible &&
+            hasSel &&
+            !loading &&
+            errorMsg == null &&
+            currentItem != null)
+          ReaderSelectionOverlay(
+            selection: sel,
+            paper: paper,
+            lineHeight: config.lineHeight,
+            topSafe: topSafe,
+            botSafe: botSafe,
+            activeColor: activeAnnotationColor,
+            activeStyle: activeAnnotationStyle,
+            drawSelectionRects: turnMode != PageTurnMode.scroll,
+            onDragStartHandle: onDragSelectionStart ?? (_) {},
+            onDragEndHandle: onDragSelectionEnd ?? (_) {},
+            onSelectStyle: onSelectAnnotationStyle ?? (_) {},
+            onQuickHighlight: onQuickHighlight ?? (_) {},
+            onWriteNote: onWriteSelectionNote ?? () {},
+            onCopyQuote: onCopySelection ?? () {},
+            onCancel: onClearSelection ?? () {},
+          ),
+        if (!menuVisible &&
+            !hasSel &&
             isTtsActive &&
             !loading &&
             errorMsg == null &&

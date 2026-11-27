@@ -3,19 +3,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
+import '../../../core/database/annotation_dao.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/bookmark_dao.dart';
 import '../../../core/platform/host_bridge.dart';
 import '../../../core/storage/chapter_file_store.dart';
 import '../../../design_system/feedback/app_feedback.dart';
 import '../../tts/tts_controller.dart';
+import '../domain/annotation_styles.dart';
 import '../engine/page_models.dart';
+import '../engine/reader_page_slot.dart';
+import 'reader_annotation_controller.dart';
 import 'reader_body_view.dart';
 import 'reader_bookmark_helper.dart';
 import 'reader_pager_views.dart';
 import 'reader_session_controller.dart';
 import 'reader_settings_provider.dart';
 import 'reader_sheets_launcher.dart';
+import 'reader_text_hit_tester.dart';
 import 'reader_tts_binding.dart';
 
 part 'reader_page_body_builder.dart';
@@ -35,8 +40,10 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     with WidgetsBindingObserver {
   final GlobalKey<ReaderPagerViewsState> _pagerKey = GlobalKey();
   late final ReaderSessionController _session;
+  late final ReaderAnnotationController _annCtrl;
   late final TtsController _ttsNotifier;
   late final Stream<List<Bookmark>> _bookmarksStream;
+  late final Stream<List<Annotation>> _annotationsStream;
   late final ProviderSubscription<TtsState> _ttsSub;
   StreamSubscription<VolumeKeyEvent>? _volumeSub;
 
@@ -52,7 +59,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     _ttsNotifier = ref.read(ttsControllerProvider.notifier);
     final db = ref.read(appDatabaseProvider);
     _bookmarksStream = db.watchBookmarksByBook(widget.bookId);
+    _annotationsStream = db.watchBookAnnotations(widget.bookId);
     _session = ReaderSessionController(bookId: widget.bookId, ref: ref, db: db);
+    _annCtrl = ReaderAnnotationController(db: db, bookId: widget.bookId);
     _ttsSub = ref.listenManual<TtsState>(ttsControllerProvider, (_, next) {
       if (!mounted) return;
       if (next.isActive &&
@@ -117,6 +126,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     HostBridge.instance.setVolumeKeyIntercept(false);
     HostBridge.instance.keepScreenOn(false);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _annCtrl.dispose();
     _session.dispose();
     super.dispose();
   }
@@ -135,6 +145,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     final allowIntercept = settings.volumeKeyPaging &&
         !_menuVisible &&
         !_sheetOpen &&
+        !_annCtrl.isOverlayActive &&
         !isTtsActive &&
         !_session.loading &&
         _session.errorMsg == null;
@@ -156,6 +167,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
         _session.errorMsg != null ||
         _menuVisible ||
         _sheetOpen ||
+        _annCtrl.isOverlayActive ||
         isTtsActive) {
       return;
     }
@@ -165,6 +177,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   }
 
   void _setMenuVisible(bool visible) {
+    if (visible) _annCtrl.clearSelection();
     if (_menuVisible == visible) return;
     setState(() => _menuVisible = visible);
     SystemChrome.setEnabledSystemUIMode(
@@ -183,6 +196,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     int charOffset, {
     bool animate = false,
   }) async {
+    _annCtrl.clearSelection();
     final isScroll =
         ref.read(readerSettingsProvider).turnMode == PageTurnMode.scroll;
     final inLoadedBlocks = isScroll &&
@@ -241,38 +255,51 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle,
-      child: PopScope(
-        canPop: !_menuVisible,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && _menuVisible) _setMenuVisible(false);
-        },
-        child: Scaffold(
-          backgroundColor: paper.background,
-          body: StreamBuilder<List<Bookmark>>(
-            stream: _bookmarksStream,
-            builder: (context, bookmarkSnap) {
-              final bookmarks = bookmarkSnap.data ?? const <Bookmark>[];
+      child: StreamBuilder<List<Bookmark>>(
+        stream: _bookmarksStream,
+        builder: (context, bookmarkSnap) {
+          final bookmarks = bookmarkSnap.data ?? const <Bookmark>[];
+          return StreamBuilder<List<Annotation>>(
+            stream: _annotationsStream,
+            builder: (context, annSnap) {
+              final annotations = annSnap.data ?? const <Annotation>[];
               return AnimatedBuilder(
-                animation: _session,
+                animation: Listenable.merge([_session, _annCtrl]),
                 builder: (context, _) {
                   _syncHostControls(settings, isTtsActive: ttsForBook);
-                  return LayoutBuilder(
-                    builder: (context, constraints) => _buildBody(
-                      context: context,
-                      constraints: constraints,
-                      settings: settings,
-                      tts: tts,
-                      ttsForBook: ttsForBook,
-                      systemBrightness: systemBrightness,
-                      paper: paper,
-                      bookmarks: bookmarks,
+                  return PopScope(
+                    canPop: !_menuVisible && !_annCtrl.hasSelection,
+                    onPopInvokedWithResult: (didPop, _) {
+                      if (!didPop) {
+                        if (_annCtrl.hasSelection) {
+                          _annCtrl.clearSelection();
+                        } else if (_menuVisible) {
+                          _setMenuVisible(false);
+                        }
+                      }
+                    },
+                    child: Scaffold(
+                      backgroundColor: paper.background,
+                      body: LayoutBuilder(
+                        builder: (context, constraints) => _buildBody(
+                          context: context,
+                          constraints: constraints,
+                          settings: settings,
+                          tts: tts,
+                          ttsForBook: ttsForBook,
+                          systemBrightness: systemBrightness,
+                          paper: paper,
+                          bookmarks: bookmarks,
+                          annotations: annotations,
+                        ),
+                      ),
                     ),
                   );
                 },
               );
             },
-          ),
-        ),
+          );
+        },
       ),
     );
   }

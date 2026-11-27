@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import '../../../core/database/app_database.dart';
+import '../domain/chapter_offset_mapper.dart';
 import '../engine/page_models.dart';
 import '../engine/reader_page_slot.dart';
 import '../engine/reader_scroll_layout.dart';
+import 'reader_annotation_painter.dart';
 
 /// 「上下」滚动模式顶部吸顶页眉：状态栏至小标题区域 100% 纯底色实遮挡，下方短羽化渐隐杜绝透字重影
 class ReaderScrollTopHeader extends StatelessWidget {
@@ -212,8 +215,12 @@ class ReaderScrollMetrics {
     required TypographyConfig config,
     required ReaderPaperTheme theme,
     required TextStyle bodyStyle,
+    List<Annotation> annotations = const [],
+    ({int start, int end})? activeSelectionRange,
+    TextScaler textScaler = TextScaler.noScaling,
   }) {
     final hPad = EdgeInsets.symmetric(horizontal: config.horizontalPadding);
+    final starts = ChapterOffsetMapper.paragraphStartOffsets(block.paragraphs);
     return [
       SliverPadding(
         padding: hPad,
@@ -253,13 +260,54 @@ class ReaderScrollMetrics {
         sliver: SliverVariedExtentList.builder(
           itemCount: block.paragraphs.length,
           itemExtentBuilder: (i, _) => layout.itemExtents[i],
-          itemBuilder: (_, i) => Padding(
-            padding: EdgeInsets.only(bottom: config.paragraphGap),
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: Text(block.paragraphs[i], style: bodyStyle),
-            ),
-          ),
+          itemBuilder: (_, i) {
+            final para = block.paragraphs[i];
+            final pStart = starts[i];
+            final pEnd = pStart + para.length;
+            final paraAnns = annotations.isEmpty
+                ? const <Annotation>[]
+                : annotations
+                    .where((a) => !a.isDeleted && a.endOffset > pStart && a.startOffset < pEnd)
+                    .toList(growable: false);
+            final hasSel = activeSelectionRange != null &&
+                activeSelectionRange.end > pStart &&
+                activeSelectionRange.start < pEnd;
+            Widget textWidget = Text(para, style: bodyStyle);
+            if (paraAnns.isNotEmpty || hasSel) {
+              textWidget = CustomPaint(
+                painter: ScrollParagraphAnnotationPainter(
+                  paragraphText: para,
+                  paraStartOffset: pStart,
+                  bodyStyle: bodyStyle,
+                  contentWidth: config.contentWidth,
+                  textScaler: textScaler,
+                  annotations: paraAnns,
+                  activeSelectionRange: hasSel ? activeSelectionRange : null,
+                  theme: theme,
+                  passBackground: true,
+                ),
+                foregroundPainter: ScrollParagraphAnnotationPainter(
+                  paragraphText: para,
+                  paraStartOffset: pStart,
+                  bodyStyle: bodyStyle,
+                  contentWidth: config.contentWidth,
+                  textScaler: textScaler,
+                  annotations: paraAnns,
+                  activeSelectionRange: null,
+                  theme: theme,
+                  passBackground: false,
+                ),
+                child: textWidget,
+              );
+            }
+            return Padding(
+              padding: EdgeInsets.only(bottom: config.paragraphGap),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: textWidget,
+              ),
+            );
+          },
         ),
       ),
     ];

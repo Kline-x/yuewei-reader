@@ -1,6 +1,9 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import '../../../core/database/app_database.dart';
 import '../engine/page_models.dart';
 import '../engine/typography_engine.dart';
+import 'reader_annotation_painter.dart';
 
 /// 出版级单页排版绘制器（供 CustomPainter 与 PictureRecorder 1:1 共享静态 drawPage 方法）
 class PagePainter extends CustomPainter {
@@ -11,6 +14,7 @@ class PagePainter extends CustomPainter {
     required this.bookTitle,
     required this.config,
     required this.theme,
+    this.annotations = const [],
   });
 
   final TypedPage page;
@@ -19,8 +23,9 @@ class PagePainter extends CustomPainter {
   final String bookTitle;
   final TypographyConfig config;
   final ReaderPaperTheme theme;
+  final List<Annotation> annotations;
 
-  /// 将整页正文、页眉、页脚 1:1 绘制到任意 Canvas（用于实时渲染与 ui.Picture 离屏录制）
+  /// 将整页正文、页眉、页脚与批注划线 1:1 绘制到任意 Canvas（用于实时渲染与 ui.Picture 离屏录制）
   static void drawPage(
     Canvas canvas,
     Size size, {
@@ -31,6 +36,7 @@ class PagePainter extends CustomPainter {
     required TypographyConfig config,
     required ReaderPaperTheme theme,
     bool drawBackground = true,
+    List<Annotation> annotations = const [],
   }) {
     if (drawBackground) {
       final bgPaint = Paint()..color = theme.background;
@@ -79,13 +85,46 @@ class PagePainter extends CustomPainter {
     }
 
     final bodyStyle = TypographyEngine.bodyStyle(config, theme.textColor);
+    final hasAnns = annotations.isNotEmpty;
     for (final line in page.lines) {
       final lineTp = TextPainter(
         text: TextSpan(text: line.text, style: bodyStyle),
         textDirection: TextDirection.ltr,
         maxLines: 1,
       )..layout();
+      final metrics =
+          hasAnns ? lineTp.computeLineMetrics() : const <ui.LineMetrics>[];
+      if (hasAnns) {
+        ReaderAnnotationPainter.drawPageLineAnnotations(
+          canvas,
+          lineTp: lineTp,
+          lineMetrics: metrics,
+          lineCharStart: line.charStart,
+          lineCharEnd: line.charEnd,
+          originX: config.horizontalPadding,
+          originY: currentY,
+          fontSize: config.fontSize,
+          annotations: annotations,
+          isDark: theme.isDark,
+          passBackground: true,
+        );
+      }
       lineTp.paint(canvas, Offset(config.horizontalPadding, currentY));
+      if (hasAnns) {
+        ReaderAnnotationPainter.drawPageLineAnnotations(
+          canvas,
+          lineTp: lineTp,
+          lineMetrics: metrics,
+          lineCharStart: line.charStart,
+          lineCharEnd: line.charEnd,
+          originX: config.horizontalPadding,
+          originY: currentY,
+          fontSize: config.fontSize,
+          annotations: annotations,
+          isDark: theme.isDark,
+          passBackground: false,
+        );
+      }
       lineTp.dispose();
 
       currentY += config.lineHeight;
@@ -132,6 +171,7 @@ class PagePainter extends CustomPainter {
       bookTitle: bookTitle,
       config: config,
       theme: theme,
+      annotations: annotations,
     );
   }
 
@@ -142,6 +182,10 @@ class PagePainter extends CustomPainter {
         oldDelegate.chapterTitle != chapterTitle ||
         oldDelegate.bookTitle != bookTitle ||
         oldDelegate.config != config ||
-        oldDelegate.theme.id != theme.id;
+        oldDelegate.theme.id != theme.id ||
+        !ReaderAnnotationPainter.sameAnnotations(
+          oldDelegate.annotations,
+          annotations,
+        );
   }
 }
