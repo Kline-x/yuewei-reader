@@ -3,6 +3,7 @@ import '../../core/database/app_database.dart';
 import '../../core/storage/chapter_file_store.dart';
 import '../sources/domain/book_match_models.dart';
 import '../sources/domain/book_source_rule.dart';
+import 'backup_snapshot_v2_lww.dart';
 
 /// 备份快照序列化与 LWW 无损冲突解决辅助工具（与 BackupSnapshotCodec 解耦严控 <= 220 行）
 class BackupSnapshotLww {
@@ -29,12 +30,18 @@ class BackupSnapshotLww {
     AppDatabase db,
     Map<String, dynamic> m,
     String bookId,
-    String sourceId,
-  ) async {
+    String sourceId, {
+    Set<String> deletedGroupIds = const {},
+  }) async {
     final rawTitle = ((m['title'] as String?) ?? '').trim();
     final safeTitle = rawTitle.isEmpty ? '未命名书籍' : rawTitle;
     final clean = ((m['cleanTitle'] as String?) ?? '').trim();
     final now = DateTime.now();
+    final rawGroupId = BackupSnapshotV2Lww.normalizeGroupId(m['groupId']);
+    final safeGroupId =
+        rawGroupId != null && !deletedGroupIds.contains(rawGroupId)
+            ? rawGroupId
+            : null;
     await db.upsertBook(BooksCompanion.insert(
       id: bookId,
       title: safeTitle,
@@ -57,6 +64,7 @@ class BackupSnapshotLww {
       isPinned: Value((m['isPinned'] as bool?) ?? false),
       isInShelf: const Value(true),
       hasUnreadUpdate: Value((m['hasUnreadUpdate'] as bool?) ?? false),
+      groupId: Value(safeGroupId),
       lastReadAt: Value(parseDate(m['lastReadAt'])),
       addedAt: Value(parseDate(m['addedAt']) ?? now),
       updatedAt: parseDate(m['updatedAt']) ?? now,
@@ -94,13 +102,26 @@ class BackupSnapshotLww {
   static Future<bool> mergeExistingBookLww(
     AppDatabase db,
     Book local,
-    Map<String, dynamic> remote,
-  ) async {
+    Map<String, dynamic> remote, {
+    Set<String> deletedGroupIds = const {},
+  }) async {
     final remoteLastRead = parseDate(remote['lastReadAt']);
     final remoteUpdated = parseDate(remote['updatedAt']);
     final remoteTs = effectiveTimestamp(remoteLastRead, remoteUpdated);
+    final hasGroupField = remote.containsKey('groupId');
+    final rawGroupId = BackupSnapshotV2Lww.normalizeGroupId(remote['groupId']);
+    final remoteGroupId =
+        rawGroupId != null && !deletedGroupIds.contains(rawGroupId)
+            ? rawGroupId
+            : null;
 
     if (!shouldRemoteWin(local, remoteLastRead, remoteUpdated)) {
+      if (local.isInShelf && local.groupId == null && remoteGroupId != null) {
+        await (db.update(db.books)..where((t) => t.id.equals(local.id))).write(
+          BooksCompanion(groupId: Value(remoteGroupId)),
+        );
+        return true;
+      }
       return false;
     }
 
@@ -167,6 +188,7 @@ class BackupSnapshotLww {
         ),
         isPinned: Value((remote['isPinned'] as bool?) ?? local.isPinned),
         isInShelf: Value((remote['isInShelf'] as bool?) ?? true),
+        groupId: Value(hasGroupField ? remoteGroupId : local.groupId),
         lastReadAt: Value(remoteLastRead ?? local.lastReadAt),
         updatedAt: Value(remoteUpdated ?? remoteTs),
       ),
@@ -213,6 +235,7 @@ class BackupSnapshotLww {
       'isPinned': b.isPinned,
       'isInShelf': b.isInShelf,
       'hasUnreadUpdate': b.hasUnreadUpdate,
+      'groupId': b.groupId,
       'lastReadAt': b.lastReadAt?.toUtc().toIso8601String(),
       'addedAt': b.addedAt?.toUtc().toIso8601String(),
       'updatedAt': b.updatedAt.toUtc().toIso8601String(),

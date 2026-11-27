@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
+import '../../core/database/annotation_dao.dart';
 import '../../core/database/app_database.dart';
+import '../../core/database/shelf_group_dao.dart';
 import '../../core/storage/chapter_file_store.dart';
 import '../sources/domain/book_source_rule.dart';
 import 'backup_snapshot_lww.dart';
+import 'backup_snapshot_v2_lww.dart';
 
 /// 快照恢复合并结果统计
 @immutable
@@ -13,29 +16,40 @@ class BackupRestoreSummary {
     required this.booksMerged,
     required this.bookmarksAdded,
     required this.sourcesMerged,
+    this.annotationsMerged = 0,
+    this.shelfGroupsMerged = 0,
   });
   final int booksMerged;
   final int bookmarksAdded;
   final int sourcesMerged;
+  final int annotationsMerged;
+  final int shelfGroupsMerged;
 }
 
-/// 全量备份快照编解码与无损 LWW 合并服务（严控 <= 220 行）
+/// 全量备份快照编解码与无损 LWW 合并服务（支持 v2 并 100% 向下兼容 v1）
 class BackupSnapshotCodec {
   const BackupSnapshotCodec({required this.db});
 
   final AppDatabase db;
-  static const int currentVersion = 1;
+  static const int currentVersion = 2;
 
-  /// 导出当前书架元数据、阅读进度、在架书签、自定义书源与阅读主题偏好为 JSON 字符串
-  /// 注意：仅导出 isInShelf == true 书籍对应的书签；本地书仅导出元数据与进度，不含正文。
+  /// 导出当前书架元数据、分组、阅读进度、书签、划线批注（含墓碑）、自定义书源与偏好
+  /// 注意：仅导出非移出书架的书籍及对应记录；本地书仅导出元数据与进度，不含正文。
   Future<String> exportSnapshotJson() async {
-    final shelfBooks = await db.getShelfBooks();
+    final allBooks = await db.select(db.books).get();
+    final shelfBooks = allBooks.where((b) => b.isInShelf).toList();
     final shelfBookIds = shelfBooks.map((b) => b.id).toSet();
+    final offShelfBookIds =
+        allBooks.where((b) => !b.isInShelf).map((b) => b.id).toSet();
     final shelfBookmarks = shelfBookIds.isEmpty
         ? const <Bookmark>[]
         : await (db.select(db.bookmarks)
               ..where((t) => t.bookId.isIn(shelfBookIds)))
             .get();
+    final syncAnnotations = (await db.getAllAnnotationsForSync())
+        .where((a) => !offShelfBookIds.contains(a.bookId))
+        .toList();
+    final syncShelfGroups = await db.getAllShelfGroupsForSync();
     final customSources = await (db.select(db.bookSources)
           ..where((t) => t.isBuiltin.equals(false)))
         .get();
@@ -45,6 +59,10 @@ class BackupSnapshotCodec {
       'exportedAt': DateTime.now().toUtc().toIso8601String(),
       'books': shelfBooks.map(BackupSnapshotLww.bookToMap).toList(),
       'bookmarks': shelfBookmarks.map(BackupSnapshotLww.bookmarkToMap).toList(),
+      'annotations':
+          syncAnnotations.map(BackupSnapshotV2Lww.annotationToMap).toList(),
+      'shelfGroups':
+          syncShelfGroups.map(BackupSnapshotV2Lww.shelfGroupToMap).toList(),
       'customSources': customSources.map((s) => s.ruleJson).toList(),
       'preferences': <String, String>{
         for (final p in allPrefs)
@@ -54,7 +72,7 @@ class BackupSnapshotCodec {
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
 
-  /// 解析快照并与本地数据库执行 LWW 合并（防进度倒退、防复活移出书、防旧备份盲覆设置）
+  /// 解析快照并与本地数据库执行 LWW 合并（向下兼容 v1，含批注与分组墓碑传播）
   Future<BackupRestoreSummary> mergeSnapshotJson(String raw) async {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) {
@@ -78,9 +96,20 @@ class BackupSnapshotCodec {
     var booksMerged = 0;
     var bookmarksAdded = 0;
     var sourcesMerged = 0;
+    var annotationsMerged = 0;
+    var shelfGroupsMerged = 0;
     final skippedBookIds = <String>{};
 
     await db.transaction(() async {
+      shelfGroupsMerged = await BackupSnapshotV2Lww.mergeShelfGroupsLww(
+        db,
+        root['shelfGroups'],
+      );
+      final deletedGroupIds = {
+        for (final g in await db.getAllShelfGroupsForSync())
+          if (g.isDeleted) g.id,
+      };
+
       final rawBooks = root['books'];
       if (rawBooks is List) {
         for (final item in rawBooks) {
@@ -96,10 +125,21 @@ class BackupSnapshotCodec {
               skippedBookIds.add(bookId);
               continue;
             }
-            await BackupSnapshotLww.insertMissingOnlineBook(db, map, bookId, sourceId);
+            await BackupSnapshotLww.insertMissingOnlineBook(
+              db,
+              map,
+              bookId,
+              sourceId,
+              deletedGroupIds: deletedGroupIds,
+            );
             booksMerged++;
           } else {
-            final merged = await BackupSnapshotLww.mergeExistingBookLww(db, local, map);
+            final merged = await BackupSnapshotLww.mergeExistingBookLww(
+              db,
+              local,
+              map,
+              deletedGroupIds: deletedGroupIds,
+            );
             if (merged) {
               booksMerged++;
             } else if (!local.isInShelf) {
@@ -109,8 +149,15 @@ class BackupSnapshotCodec {
         }
       }
 
+      await BackupSnapshotV2Lww.clearDeletedGroupReferences(db);
       bookmarksAdded = await _mergeBookmarks(root['bookmarks'], skippedBookIds);
-      sourcesMerged = await _mergeCustomSources(root['customSources'], remoteExportedAt);
+      annotationsMerged = await BackupSnapshotV2Lww.mergeAnnotationsLww(
+        db,
+        root['annotations'],
+        skippedBookIds,
+      );
+      sourcesMerged =
+          await _mergeCustomSources(root['customSources'], remoteExportedAt);
       await _mergePreferences(root['preferences'], remoteExportedAt);
     });
 
@@ -118,6 +165,8 @@ class BackupSnapshotCodec {
       booksMerged: booksMerged,
       bookmarksAdded: bookmarksAdded,
       sourcesMerged: sourcesMerged,
+      annotationsMerged: annotationsMerged,
+      shelfGroupsMerged: shelfGroupsMerged,
     );
   }
 

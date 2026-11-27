@@ -24,6 +24,7 @@ class Books extends Table {
   BoolColumn get isInShelf => boolean().withDefault(const Constant(false))();
   BoolColumn get hasUnreadUpdate =>
       boolean().withDefault(const Constant(false))();
+  TextColumn get groupId => text().nullable()();
   DateTimeColumn get lastReadAt => dateTime().nullable()();
   DateTimeColumn get addedAt => dateTime().nullable()();
   DateTimeColumn get updatedAt => dateTime()();
@@ -112,4 +113,37 @@ class Bookmarks extends Table {
   IntColumn get charOffset => integer().withDefault(const Constant(0))();
   TextColumn get excerpt => text().withDefault(const Constant(''))();
   DateTimeColumn get createdAt => dateTime()();
+}
+
+/// 划线与批注记录表（UUID 主键 + 软删除墓碑支持跨端 LWW 同步）
+class Annotations extends Table {
+  TextColumn get id => text()();
+  TextColumn get bookId => text()();
+  IntColumn get chapterIndex => integer()();
+  TextColumn get chapterTitle => text().withDefault(const Constant(''))();
+  IntColumn get startOffset => integer()();
+  IntColumn get endOffset => integer()();
+  TextColumn get quote => text()();
+  TextColumn get note => text().withDefault(const Constant(''))();
+  TextColumn get colorKey => text().withDefault(const Constant('amber'))();
+  TextColumn get styleKey => text().withDefault(const Constant('highlight'))();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 书架自定义分组表（UUID 主键 + 软删除墓碑支持跨端 LWW 同步）
+class ShelfGroups extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
 }

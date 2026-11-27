@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import '../storage/chapter_file_store.dart';
+import 'db_migrations.dart';
 import 'tables.dart';
 
 part 'app_database.g.dart';
@@ -16,43 +17,21 @@ part 'app_database.g.dart';
   SearchHistory,
   AppPreferences,
   Bookmarks,
+  Annotations,
+  ShelfGroups,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onCreate: (m) async {
-          await m.createAll();
-          await _createV4Indexes();
-        },
-        onUpgrade: (m, from, to) async {
-          if (from < 2) {
-            await m.addColumn(books, books.latestChapterTitle);
-            await m.addColumn(books, books.lastUpdateTime);
-          }
-          if (from < 3) {
-            await m.addColumn(books, books.hasUnreadUpdate);
-            await m.createTable(bookmarks);
-          }
-          if (from < 4) {
-            await _createV4Indexes();
-          }
-        },
+        onCreate: (m) => runDbOnCreate(this, m),
+        onUpgrade: (m, from, to) => runDbOnUpgrade(this, m, from, to),
       );
-
-  Future<void> _createV4Indexes() async {
-    await customStatement(
-      'CREATE INDEX IF NOT EXISTS idx_bookmarks_book_id ON bookmarks (book_id)',
-    );
-    await customStatement(
-      'CREATE INDEX IF NOT EXISTS idx_reading_sessions_date_key ON reading_sessions (date_key)',
-    );
-  }
 
   static QueryExecutor _openConnection() {
     return driftDatabase(name: 'yuewei_v2_db');

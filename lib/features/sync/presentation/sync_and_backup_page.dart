@@ -40,9 +40,14 @@ class _SyncAndBackupPageState extends ConsumerState<SyncAndBackupPage> {
   Future<void> _onRestoredSummary(BackupRestoreSummary s) async {
     await _refreshSyncedPreferences();
     if (!mounted) return;
+    final extra = <String>[
+      if (s.annotationsMerged > 0) '${s.annotationsMerged} 条批注',
+      if (s.shelfGroupsMerged > 0) '${s.shelfGroupsMerged} 个分组',
+    ];
+    final suffix = extra.isEmpty ? '' : ' · ${extra.join(' · ')}';
     AppFeedback.showToast(
       context,
-      '已恢复：合并 ${s.booksMerged} 本藏书 · 新增 ${s.bookmarksAdded} 条书签 · 合并 ${s.sourcesMerged} 个书源',
+      '已恢复：合并 ${s.booksMerged} 本藏书 · 新增 ${s.bookmarksAdded} 条书签 · 合并 ${s.sourcesMerged} 个书源$suffix',
     );
   }
 
