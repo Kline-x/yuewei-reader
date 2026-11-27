@@ -9,6 +9,7 @@ import 'app/router.dart';
 import 'core/platform/host_bridge.dart';
 import 'design_system/tokens/soft_tokens.dart';
 import 'features/reader/fonts/custom_font_manager.dart';
+import 'features/shelf/data/shelf_auto_update_scheduler.dart';
 import 'features/update/app_update_dialog.dart';
 import 'features/update/app_update_service.dart';
 
@@ -33,7 +34,12 @@ Future<void> main() async {
 }
 
 class YueweiApp extends ConsumerStatefulWidget {
-  const YueweiApp({super.key});
+  const YueweiApp({
+    super.key,
+    this.enableAutoUpdate = true,
+  });
+
+  final bool enableAutoUpdate;
 
   @override
   ConsumerState<YueweiApp> createState() => _YueweiAppState();
@@ -42,6 +48,7 @@ class YueweiApp extends ConsumerStatefulWidget {
 class _YueweiAppState extends ConsumerState<YueweiApp> {
   Timer? _autoUpdateTimer;
   CancelToken? _autoUpdateCancelToken;
+  ShelfAutoUpdateScheduler? _shelfScheduler;
 
   @override
   void initState() {
@@ -56,10 +63,16 @@ class _YueweiAppState extends ConsumerState<YueweiApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_preloadCustomFonts());
-      _autoUpdateTimer = Timer(
-        const Duration(seconds: 2),
-        () => unawaited(_runSilentAutoUpdateCheck()),
-      );
+      if (widget.enableAutoUpdate) {
+        _autoUpdateTimer = Timer(
+          const Duration(seconds: 2),
+          () => unawaited(_runSilentAutoUpdateCheck()),
+        );
+        _shelfScheduler = ref.read(shelfAutoUpdateSchedulerProvider);
+        ref
+            .read(shelfAutoUpdateControllerProvider.notifier)
+            .scheduleColdStartCheck();
+      }
     });
   }
 
@@ -106,6 +119,8 @@ class _YueweiAppState extends ConsumerState<YueweiApp> {
     _autoUpdateTimer = null;
     _autoUpdateCancelToken?.cancel('app_disposed');
     _autoUpdateCancelToken = null;
+    _shelfScheduler?.cancelScheduled();
+    _shelfScheduler = null;
     super.dispose();
   }
 

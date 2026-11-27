@@ -6,9 +6,14 @@ import '../../../design_system/tokens/soft_tokens.dart';
 
 /// 设置页双卡片实时阅读统计看板
 class SettingsRealtimeStatsRow extends StatelessWidget {
-  const SettingsRealtimeStatsRow({super.key, required this.db});
+  const SettingsRealtimeStatsRow({
+    super.key,
+    required this.db,
+    this.onTapStats,
+  });
 
   final AppDatabase db;
+  final VoidCallback? onTapStats;
 
   static String formatDuration(int totalSeconds) {
     if (totalSeconds <= 0) return '尚未计时';
@@ -40,8 +45,10 @@ class SettingsRealtimeStatsRow extends StatelessWidget {
             builder: (_, snap) {
               final secs = snap.data ?? 0;
               return SoftCard(
+                key: const Key('settings_stats_entry_card'),
                 padding: const EdgeInsets.all(SoftSpacing.md),
                 radius: SoftRadius.subCard,
+                onTap: onTapStats,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -50,11 +57,21 @@ class SettingsRealtimeStatsRow extends StatelessWidget {
                         Icon(Icons.hourglass_bottom_rounded,
                             size: 14.0, color: tokens.accent),
                         const SizedBox(width: 5.0),
-                        Text(
-                          '累计阅读',
-                          style: SoftTypography.micro
-                              .copyWith(color: tokens.textSecondary),
+                        Expanded(
+                          child: Text(
+                            '累计阅读',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: SoftTypography.micro
+                                .copyWith(color: tokens.textSecondary),
+                          ),
                         ),
+                        if (onTapStats != null)
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 16.0,
+                            color: tokens.textTertiary,
+                          ),
                       ],
                     ),
                     const SizedBox(height: 8.0),
