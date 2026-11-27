@@ -61,6 +61,19 @@ class ReaderSessionController extends ChangeNotifier {
 
   List<String> get chapterTitles => chapters.map((e) => e.title).toList();
 
+  /// 获取指定章节的内存段落（支持滚动跨章同时可见区域选词与引用截取）
+  List<String> paragraphsForChapter(int targetChapterIndex) {
+    if (targetChapterIndex == chapterIndex && paragraphs.isNotEmpty) {
+      return paragraphs;
+    }
+    final mem = loader.peekMemory(bookId, targetChapterIndex);
+    if (mem != null && mem.isNotEmpty) return mem;
+    for (final b in scrollBlocks) {
+      if (b.chapterIndex == targetChapterIndex) return b.paragraphs;
+    }
+    return const [];
+  }
+
   PageRenderItem? get currentRenderItem => buildSlots().current;
 
   void pauseReadingTimer() => _readingTimer.pause();

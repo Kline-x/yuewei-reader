@@ -1,9 +1,11 @@
 import 'dart:collection';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import '../../../core/database/app_database.dart';
 import '../engine/page_models.dart';
 import '../engine/reader_page_slot.dart';
 import 'page_painter.dart';
+import 'reader_annotation_painter.dart';
 
 /// 出版级对开双页书本绘制器（左栏 + 书脊内凹渐变阴影 + 右栏）
 class DualPagePainter extends CustomPainter {
@@ -16,6 +18,7 @@ class DualPagePainter extends CustomPainter {
     required this.config,
     required this.theme,
     required this.spineWidth,
+    this.annotations = const [],
   });
 
   final TypedPage leftPage;
@@ -26,6 +29,7 @@ class DualPagePainter extends CustomPainter {
   final TypographyConfig config;
   final ReaderPaperTheme theme;
   final double spineWidth;
+  final List<Annotation> annotations;
 
   /// 计算实际画布绘制尺寸（双页总宽 = 单栏宽 * 2 + 中缝书脊宽）
   static Size resolveViewportSize(
@@ -53,6 +57,7 @@ class DualPagePainter extends CustomPainter {
     required TypographyConfig config,
     required ReaderPaperTheme theme,
     double? spineWidth,
+    List<Annotation> annotations = const [],
   }) {
     if (fullSize.width <= 0 || fullSize.height <= 0) return;
 
@@ -81,6 +86,7 @@ class DualPagePainter extends CustomPainter {
       config: config,
       theme: theme,
       drawBackground: false,
+      annotations: annotations,
     );
     canvas.restore();
 
@@ -103,6 +109,7 @@ class DualPagePainter extends CustomPainter {
         config: config,
         theme: theme,
         drawBackground: false,
+        annotations: annotations,
       );
       canvas.restore();
     }
@@ -182,6 +189,7 @@ class DualPagePainter extends CustomPainter {
       config: config,
       theme: theme,
       spineWidth: spineWidth,
+      annotations: annotations,
     );
   }
 
@@ -194,11 +202,15 @@ class DualPagePainter extends CustomPainter {
         oldDelegate.bookTitle != bookTitle ||
         oldDelegate.config != config ||
         oldDelegate.theme.id != theme.id ||
-        oldDelegate.spineWidth != spineWidth;
+        oldDelegate.spineWidth != spineWidth ||
+        !ReaderAnnotationPainter.sameAnnotations(
+          oldDelegate.annotations,
+          annotations,
+        );
   }
 }
 
-/// 双页 ui.Picture 矢量录制 LRU 缓存（供双页模式下跨翻页模式共享零卡顿渲染）
+/// 双页 ui.Picture 矢量录制 LRU 缓存（供双页与带批注单页共享零卡顿渲染）
 class DualPagePictureCache {
   DualPagePictureCache({this.maxEntries = 10});
 
@@ -209,10 +221,16 @@ class DualPagePictureCache {
     PageRenderItem item,
     TypographyConfig config,
     ReaderPaperTheme theme,
-    Size size,
-  ) {
+    Size size, {
+    List<Annotation> annotations = const [],
+  }) {
+    final annTag = ReaderAnnotationPainter.rangeCacheTag(
+      annotations,
+      item.page.charStart,
+      item.rightPage?.charEnd ?? item.page.charEnd,
+    );
     final fullKey =
-        '${item.cacheKey}_${config.hashCode}_${theme.id}_${size.width.round()}x${size.height.round()}';
+        '${item.cacheKey}_${config.hashCode}_${theme.id}_${size.width.round()}x${size.height.round()}$annTag';
     final existing = _cache.remove(fullKey);
     if (existing != null) {
       _cache[fullKey] = existing;
@@ -233,6 +251,7 @@ class DualPagePictureCache {
         config: config,
         theme: theme,
         spineWidth: item.spineWidth,
+        annotations: annotations,
       );
     } else {
       PagePainter.drawPage(
@@ -244,6 +263,7 @@ class DualPagePictureCache {
         bookTitle: item.bookTitle,
         config: config,
         theme: theme,
+        annotations: annotations,
       );
     }
 

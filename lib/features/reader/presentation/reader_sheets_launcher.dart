@@ -7,6 +7,8 @@ import '../../../design_system/feedback/app_feedback.dart';
 import '../engine/reader_chapter_loader.dart';
 import '../engine/reader_slide_window.dart';
 import '../../tts/tts_control_sheet.dart';
+import 'reader_annotation_controller.dart';
+import 'reader_annotation_sheet.dart';
 import 'reader_bookmark_sheet.dart';
 import 'reader_catalog_sheet.dart';
 import 'reader_download_sheet.dart';
@@ -129,6 +131,9 @@ class ReaderSheetsLauncher {
     required int currentChapterIndex,
     required Future<void> Function(int chapterIndex, int charOffset) onSelectBookmark,
     required Future<void> Function(Future<void> Function() task) runWithGuard,
+    String bookTitle = '',
+    String bookAuthor = '',
+    int initialTabIndex = 0,
   }) {
     return runWithGuard(
       () => ReaderBookmarkSheet.show(
@@ -137,6 +142,9 @@ class ReaderSheetsLauncher {
         bookId: bookId,
         currentChapterIndex: currentChapterIndex,
         onSelectBookmark: onSelectBookmark,
+        bookTitle: bookTitle,
+        bookAuthor: bookAuthor,
+        initialTabIndex: initialTabIndex,
       ),
     );
   }
@@ -174,5 +182,54 @@ class ReaderSheetsLauncher {
     required Future<void> Function(Future<void> Function() task) runWithGuard,
   }) {
     return runWithGuard(() => TtsControlSheet.show(context));
+  }
+
+  /// 弹出已划线批注详情编辑卡片（自动托管弹窗音量键保护态）
+  static Future<void> openAnnotationDetail({
+    required BuildContext context,
+    required AppDatabase db,
+    required ReaderAnnotationController controller,
+    required Annotation annotation,
+    required Future<void> Function(Future<void> Function() task) runWithGuard,
+  }) {
+    return runWithGuard(() async {
+      controller.setEditorOpen(true);
+      try {
+        await ReaderAnnotationDetailSheet.show(context, db: db, annotation: annotation);
+      } finally {
+        controller.setEditorOpen(false);
+      }
+    });
+  }
+
+  /// 弹出新建批注输入框并保存选区（自动托管弹窗音量键保护态）
+  static Future<void> writeSelectionNote({
+    required BuildContext context,
+    required ReaderAnnotationController controller,
+    required Future<void> Function(Future<void> Function() task) runWithGuard,
+  }) {
+    final cur = controller.selection;
+    if (cur == null) return Future<void>.value();
+    return runWithGuard(() async {
+      controller.setEditorOpen(true);
+      try {
+        final res = await showAnnotationNoteEditor(
+          context,
+          quote: cur.quote,
+          initialColor: controller.activeColor,
+          initialStyle: controller.activeStyle,
+        );
+        if (res != null && context.mounted) {
+          await controller.saveCurrentSelection(
+            note: res.note,
+            color: res.color,
+            style: res.style,
+          );
+          if (context.mounted) AppFeedback.showToast(context, '已保存批注');
+        }
+      } finally {
+        controller.setEditorOpen(false);
+      }
+    });
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import '../../../core/database/app_database.dart';
 import '../engine/curl_geometry.dart';
 import '../engine/page_models.dart';
 import '../engine/reader_page_slot.dart';
@@ -8,7 +9,7 @@ import 'dual_page_painter.dart';
 import 'page_picture_cache.dart';
 import 'slide_cover_painter.dart';
 
-/// 翻页画布 Painter 装配工厂（支持单页/双页矢量录制，并在双页自动平滑降级仿真卷页为覆盖动效）
+/// 翻页画布 Painter 装配工厂（支持单页/双页带批注矢量录制，并在双页自动降级仿真卷页为覆盖动效）
 class ReaderPagerPainterFactory {
   const ReaderPagerPainterFactory._();
 
@@ -39,13 +40,21 @@ class ReaderPagerPainterFactory {
     required double linearProgress,
     required Offset curlTouch,
     required Offset curlCorner,
+    Map<int, List<Annotation>> annotationsByChapter = const {},
   }) {
     final effectiveMode =
         resolveEffectiveTurnMode(turnMode, currentItem.isDualPage);
     ui.Picture obtainPic(PageRenderItem item) {
-      if (item.isDualPage) {
-        return (dualPicCache ?? _fallbackDualCache)
-            .obtain(item, config, theme, size);
+      final chAnns =
+          annotationsByChapter[item.chapterIndex] ?? const <Annotation>[];
+      if (item.isDualPage || chAnns.isNotEmpty) {
+        return (dualPicCache ?? _fallbackDualCache).obtain(
+          item,
+          config,
+          theme,
+          size,
+          annotations: chAnns,
+        );
       }
       return picCache.obtain(item, config, theme, size);
     }

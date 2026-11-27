@@ -1,6 +1,6 @@
 part of 'reader_page.dart';
 
-/// 阅读器主视口与功能面板回调装配子模块（确保 reader_page.dart ≤ 350 行）
+/// 阅读器主视口与功能面板回调装配子模块（确保 reader_page.dart 与本文件均 ≤ 335 行）
 extension _ReaderPageBodyBuilder on _ReaderPageState {
   Widget _buildBody({
     required BuildContext context,
@@ -11,14 +11,14 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
     required Brightness systemBrightness,
     required ReaderPaperTheme paper,
     required List<Bookmark> bookmarks,
+    required List<Annotation> annotations,
   }) {
     final media = MediaQuery.paddingOf(context);
-    final displayFeatures = MediaQuery.displayFeaturesOf(context);
     final geometry = DualPageComposer.resolveDualPageGeometry(
       constraints: constraints,
       layoutMode: settings.layoutMode,
       turnMode: settings.turnMode,
-      displayFeatures: displayFeatures,
+      displayFeatures: MediaQuery.displayFeaturesOf(context),
     );
     final topSafe = media.top > 0 ? media.top : 24.0;
     final botSafe = media.bottom > 0 ? media.bottom : 16.0;
@@ -48,35 +48,8 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
     final isLocalBook = _session.book?.sourceId == kLocalBookSourceId;
     final isScrollMode = settings.turnMode == PageTurnMode.scroll;
     final currentSlot = slots.current;
-    var isBookmarked = ReaderBookmarkHelper.findMatchingBookmark(
-          bookmarks: bookmarks,
-          chapterIndex: _session.chapterIndex,
-          currentItem: currentSlot,
-          charAnchorOffset: _session.charAnchorOffset,
-          isScrollMode: isScrollMode,
-        ) !=
-        null;
-    if (!isBookmarked &&
-        !isScrollMode &&
-        currentSlot != null &&
-        currentSlot.rightPage != null) {
-      isBookmarked = ReaderBookmarkHelper.findMatchingBookmark(
-            bookmarks: bookmarks,
-            chapterIndex: currentSlot.chapterIndex,
-            currentItem: DualPageComposer.buildSlotItem(
-              chapterIndex: currentSlot.chapterIndex,
-              chapterTitle: currentSlot.chapterTitle,
-              pages: [currentSlot.rightPage!],
-              startIndex: 0,
-              bookTitle: currentSlot.bookTitle,
-              isDualPage: false,
-              spineWidth: 0.0,
-            ),
-            charAnchorOffset: _session.charAnchorOffset,
-            isScrollMode: false,
-          ) !=
-          null;
-    }
+    final annotationsByChapter = ReaderAnnotationController.groupByChapter(annotations);
+    final isBookmarked = _resolveIsBookmarked(bookmarks, currentSlot, isScrollMode);
 
     return ReaderBodyView(
       pagerKey: _pagerKey,
@@ -105,99 +78,163 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
       isTtsActive: ttsForBook,
       isTtsPlaying: tts.isPlaying,
       ttsSleepBadge: tts.formattedSleepBadge,
+      annotationsByChapter: annotationsByChapter,
+      activeSelection: _annCtrl.selection,
+      activeAnnotationColor: _annCtrl.activeColor,
+      activeAnnotationStyle: _annCtrl.activeStyle,
       onRetry: _session.retryCurrent,
       onToggleMenu: () => _setMenuVisible(!_menuVisible),
-      onCommitNext: _session.commitNext,
-      onCommitPrev: _session.commitPrev,
+      onCommitNext: () { _annCtrl.clearSelection(); _session.commitNext(); },
+      onCommitPrev: () { _annCtrl.clearSelection(); _session.commitPrev(); },
       onNeedAppendNextChapter: _session.appendNextScrollChapter,
-      onRequestPrevChapter: () => _session.loadChapter(
-        _session.chapterIndex - 1,
-        landOnLastPage: true,
-      ),
+      onRequestPrevChapter: () => _session.loadChapter(_session.chapterIndex - 1, landOnLastPage: true),
       onScrollChapterProgress: _session.handleScrollChapterProgress,
+      onLongPressPage: (pos) => _annCtrl.startPageSelection(
+        localPos: pos,
+        slot: currentSlot,
+        config: config,
+        paragraphs: currentSlot == null ? const [] : _session.paragraphsForChapter(currentSlot.chapterIndex),
+      ),
+      onTryTapAnnotation: (pos) => _tryTapPageAnnotation(pos, currentSlot, config, annotationsByChapter),
+      onLongPressScrollAt: _startScrollSelection,
+      onTapScrollAnnotation: (ann) => unawaited(_openAnnotationDetail(ann)),
+      onClearSelection: _annCtrl.clearSelection,
+      onScrollViewportChanged: _refreshScrollSelectionRects,
+      onDragSelectionStart: (pos) => _dragHandle(true, pos, isScrollMode, currentSlot, config),
+      onDragSelectionEnd: (pos) => _dragHandle(false, pos, isScrollMode, currentSlot, config),
+      onSelectAnnotationStyle: _annCtrl.setActiveStyle,
+      onQuickHighlight: _handleQuickHighlight,
+      onWriteSelectionNote: () => unawaited(
+        ReaderSheetsLauncher.writeSelectionNote(
+          context: context, controller: _annCtrl, runWithGuard: _runWithSheetGuard,
+        ),
+      ),
+      onCopySelection: _handleCopySelection,
       onBack: () => Navigator.of(context).pop(),
       onTapTts: () => ReaderTtsBinding.onTapHeadphone(
-        context: context,
-        ttsState: tts,
-        ttsNotifier: _ttsNotifier,
-        session: _session,
-        currentItem: slots.current,
-        isScrollMode: isScrollMode,
-        setMenuVisible: _setMenuVisible,
-        runWithGuard: _runWithSheetGuard,
+        context: context, ttsState: tts, ttsNotifier: _ttsNotifier, session: _session,
+        currentItem: slots.current, isScrollMode: isScrollMode,
+        setMenuVisible: _setMenuVisible, runWithGuard: _runWithSheetGuard,
       ),
       onToggleTtsPlayPause: _ttsNotifier.togglePlayPause,
       onToggleBookmark: () => ReaderBookmarkHelper.toggleCurrentBookmark(
-        context: context,
-        db: _session.db,
-        bookId: widget.bookId,
-        chapterIndex: _session.chapterIndex,
-        chapterTitle: _session.currentChapterTitle,
-        existingBookmarks: bookmarks,
-        currentItem: slots.current,
-        paragraphs: _session.paragraphs,
-        charAnchorOffset: _session.charAnchorOffset,
-        isScrollMode: isScrollMode,
+        context: context, db: _session.db, bookId: widget.bookId,
+        chapterIndex: _session.chapterIndex, chapterTitle: _session.currentChapterTitle,
+        existingBookmarks: bookmarks, currentItem: slots.current, paragraphs: _session.paragraphs,
+        charAnchorOffset: _session.charAnchorOffset, isScrollMode: isScrollMode,
       ),
       onAddToShelf: () => ReaderSheetsLauncher.addToShelf(
-        context: context,
-        ref: ref,
-        db: _session.db,
-        book: _session.book,
-        onBookUpdated: _session.updateBook,
+        context: context, ref: ref, db: _session.db, book: _session.book, onBookUpdated: _session.updateBook,
       ),
       onOpenSource: () => ReaderSheetsLauncher.openSourceSheet(
-        context: context,
-        ref: ref,
-        db: _session.db,
-        book: _session.book,
-        currentChapterIndex: _session.chapterIndex,
-        currentChapterTitle: _session.currentChapterTitle,
-        loader: _session.loader,
-        window: _session.window,
-        runWithGuard: _runWithSheetGuard,
+        context: context, ref: ref, db: _session.db, book: _session.book,
+        currentChapterIndex: _session.chapterIndex, currentChapterTitle: _session.currentChapterTitle,
+        loader: _session.loader, window: _session.window, runWithGuard: _runWithSheetGuard,
         onSwitched: _handleSourceSwitched,
       ),
       onOpenDownload: () => ReaderSheetsLauncher.openDownloadSheet(
-        context: context,
-        bookId: widget.bookId,
-        bookTitle: _session.book?.title ?? '',
-        totalChapters: _session.chapters.length,
-        currentChapterIndex: _session.chapterIndex,
+        context: context, bookId: widget.bookId, bookTitle: _session.book?.title ?? '',
+        totalChapters: _session.chapters.length, currentChapterIndex: _session.chapterIndex,
         runWithGuard: _runWithSheetGuard,
       ),
-      onJumpChapter: (idx) => _session.loadChapter(idx),
+      onJumpChapter: (idx) { _annCtrl.clearSelection(); _session.loadChapter(idx); },
       onOpenCatalog: () => ReaderSheetsLauncher.openCatalogSheet(
-        context: context,
-        chapters: _session.chapters,
-        currentChapterIndex: _session.chapterIndex,
-        onSelectChapter: (idx) => _session.loadChapter(idx),
-        runWithGuard: _runWithSheetGuard,
+        context: context, chapters: _session.chapters, currentChapterIndex: _session.chapterIndex,
+        onSelectChapter: (idx) => _session.loadChapter(idx), runWithGuard: _runWithSheetGuard,
       ),
       onOpenBookmarks: () => ReaderSheetsLauncher.openBookmarkSheet(
-        context: context,
-        db: _session.db,
-        bookId: widget.bookId,
-        currentChapterIndex: _session.chapterIndex,
-        onSelectBookmark: _jumpToBookmarkOrHit,
-        runWithGuard: _runWithSheetGuard,
+        context: context, db: _session.db, bookId: widget.bookId, currentChapterIndex: _session.chapterIndex,
+        onSelectBookmark: _jumpToBookmarkOrHit, runWithGuard: _runWithSheetGuard,
+        bookTitle: _session.book?.title ?? '', bookAuthor: _session.book?.author ?? '',
       ),
       onOpenSearch: () => ReaderSheetsLauncher.openInBookSearchSheet(
-        context: context,
-        bookId: widget.bookId,
-        chapters: _session.chapters,
-        fileStore: ref.read(chapterFileStoreProvider),
-        isLocalBook: isLocalBook,
-        onSelectHit: _jumpToBookmarkOrHit,
-        runWithGuard: _runWithSheetGuard,
+        context: context, bookId: widget.bookId, chapters: _session.chapters,
+        fileStore: ref.read(chapterFileStoreProvider), isLocalBook: isLocalBook,
+        onSelectHit: _jumpToBookmarkOrHit, runWithGuard: _runWithSheetGuard,
       ),
-      onToggleDark: () => ref
-          .read(readerSettingsProvider.notifier)
-          .toggleDarkQuick(systemBrightness: systemBrightness),
-      onOpenTypography: () => ReaderSheetsLauncher.openTypographySheet(
-        context: context,
-        runWithGuard: _runWithSheetGuard,
-      ),
+      onToggleDark: () => ref.read(readerSettingsProvider.notifier).toggleDarkQuick(systemBrightness: systemBrightness),
+      onOpenTypography: () => ReaderSheetsLauncher.openTypographySheet(context: context, runWithGuard: _runWithSheetGuard),
     );
+  }
+
+  bool _resolveIsBookmarked(List<Bookmark> bookmarks, PageRenderItem? currentSlot, bool isScrollMode) {
+    final leftHit = ReaderBookmarkHelper.findMatchingBookmark(
+      bookmarks: bookmarks, chapterIndex: _session.chapterIndex, currentItem: currentSlot,
+      charAnchorOffset: _session.charAnchorOffset, isScrollMode: isScrollMode,
+    );
+    if (leftHit != null) return true;
+    if (isScrollMode || currentSlot == null || currentSlot.rightPage == null) return false;
+    return ReaderBookmarkHelper.findMatchingBookmark(
+          bookmarks: bookmarks,
+          chapterIndex: currentSlot.chapterIndex,
+          currentItem: DualPageComposer.buildSlotItem(
+            chapterIndex: currentSlot.chapterIndex, chapterTitle: currentSlot.chapterTitle,
+            pages: [currentSlot.rightPage!], startIndex: 0, bookTitle: currentSlot.bookTitle,
+            isDualPage: false, spineWidth: 0.0,
+          ),
+          charAnchorOffset: _session.charAnchorOffset,
+          isScrollMode: false,
+        ) !=
+        null;
+  }
+
+  void _startScrollSelection(int chIdx, int charOffset) {
+    final title = (chIdx >= 0 && chIdx < _session.chapters.length)
+        ? _session.chapters[chIdx].title
+        : _session.currentChapterTitle;
+    _annCtrl.startSelection(
+      chapterIndex: chIdx, chapterTitle: title,
+      paragraphs: _session.paragraphsForChapter(chIdx), anchorOffset: charOffset,
+      computeRects: (s, e) => _pagerKey.currentState?.computeScrollSelectionRects(chIdx, s, e) ?? const [],
+    );
+  }
+
+  void _dragHandle(bool isStart, Offset pos, bool isScrollMode, PageRenderItem? slot, TypographyConfig cfg) {
+    final cur = _annCtrl.selection;
+    if (cur == null) return;
+    _annCtrl.dragHandle(
+      isStart: isStart, localPos: pos, isScrollMode: isScrollMode, slot: slot, config: cfg,
+      paragraphs: _session.paragraphsForChapter(cur.chapterIndex),
+      hitTestScroll: (p) => _pagerKey.currentState?.hitTestScrollOffset(p, clamp: true),
+      computeScrollRects: (ch, s, e) => _pagerKey.currentState?.computeScrollSelectionRects(ch, s, e) ?? const [],
+    );
+  }
+
+  void _refreshScrollSelectionRects() {
+    final cur = _annCtrl.selection;
+    if (cur == null) return;
+    _annCtrl.refreshRects(
+      _pagerKey.currentState?.computeScrollSelectionRects(cur.chapterIndex, cur.startOffset, cur.endOffset) ?? const [],
+    );
+  }
+
+  bool _tryTapPageAnnotation(
+    Offset localPos, PageRenderItem? slot, TypographyConfig config, Map<int, List<Annotation>> byChapter,
+  ) {
+    if (slot == null) return false;
+    final hit = ReaderTextHitTester.hitTestPageAnnotation(
+      item: slot, config: config, localPos: localPos, annotations: byChapter[slot.chapterIndex] ?? const [],
+    );
+    if (hit == null) return false;
+    unawaited(_openAnnotationDetail(hit));
+    return true;
+  }
+
+  Future<void> _openAnnotationDetail(Annotation ann) => ReaderSheetsLauncher.openAnnotationDetail(
+        context: context, db: _session.db, controller: _annCtrl,
+        annotation: ann, runWithGuard: _runWithSheetGuard,
+      );
+
+  Future<void> _handleQuickHighlight(AnnotationColor color) async {
+    final saved = await _annCtrl.saveCurrentSelection(color: color);
+    if (saved != null && mounted) AppFeedback.showToast(context, '已添加${color.label}划线');
+  }
+
+  Future<void> _handleCopySelection() async {
+    final cur = _annCtrl.selection;
+    if (cur == null) return;
+    await Clipboard.setData(ClipboardData(text: cur.quote));
+    _annCtrl.clearSelection();
+    if (mounted) AppFeedback.showToast(context, '已复制选中文字');
   }
 }

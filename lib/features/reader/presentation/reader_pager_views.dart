@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/database/app_database.dart';
 import '../engine/page_models.dart';
 import '../engine/reader_page_slot.dart';
 import '../engine/reader_turn_gesture_math.dart';
@@ -29,6 +30,15 @@ class ReaderPagerViews extends StatefulWidget {
     required this.onNeedAppendNextChapter,
     required this.onRequestPrevChapter,
     required this.onScrollChapterProgress,
+    this.annotationsByChapter = const {},
+    this.activeScrollSelection,
+    this.hasActiveSelection = false,
+    this.onLongPressPage,
+    this.onTryTapAnnotation,
+    this.onLongPressScrollAt,
+    this.onTapScrollAnnotation,
+    this.onClearSelection,
+    this.onScrollViewportChanged,
   });
 
   final PageTurnMode turnMode;
@@ -40,10 +50,17 @@ class ReaderPagerViews extends StatefulWidget {
   final List<ChapterBlock> scrollBlocks;
   final TypographyConfig config;
   final ReaderPaperTheme theme;
-  final bool hasPrevChapter, hasNextChapter;
+  final bool hasPrevChapter, hasNextChapter, hasActiveSelection;
   final VoidCallback onCommitNext, onCommitPrev, onTapCenterMenu;
   final VoidCallback onNeedAppendNextChapter, onRequestPrevChapter;
   final void Function(int chapterIndex, int charOffset) onScrollChapterProgress;
+  final Map<int, List<Annotation>> annotationsByChapter;
+  final ({int chapterIndex, int start, int end})? activeScrollSelection;
+  final ValueChanged<Offset>? onLongPressPage;
+  final bool Function(Offset localPos)? onTryTapAnnotation;
+  final void Function(int chapterIndex, int charOffset)? onLongPressScrollAt;
+  final ValueChanged<Annotation>? onTapScrollAnnotation;
+  final VoidCallback? onClearSelection, onScrollViewportChanged;
 
   @override
   State<ReaderPagerViews> createState() => ReaderPagerViewsState();
@@ -100,6 +117,12 @@ class ReaderPagerViewsState extends State<ReaderPagerViews>
   void scrollToLocation(int ch, int off, {bool landOnEnd = false, bool animate = false}) =>
       _scrollKey.currentState?.scrollToLocation(ch, off, landOnEnd: landOnEnd, animate: animate);
 
+  ({int chapterIndex, int charOffset})? hitTestScrollOffset(Offset pos, {bool clamp = true}) =>
+      _scrollKey.currentState?.hitTestOffset(pos, clamp: clamp);
+
+  List<Rect> computeScrollSelectionRects(int ch, int start, int end) =>
+      _scrollKey.currentState?.computeSelectionRects(ch, start, end) ?? const [];
+
   void turnNextAnimated() => _triggerAnimatedTurn(true);
   void turnPrevAnimated() => _triggerAnimatedTurn(false);
 
@@ -122,20 +145,14 @@ class ReaderPagerViewsState extends State<ReaderPagerViews>
       return;
     }
     final size = _viewportSize;
-    final fromTouch =
-        forward ? ReaderTurnGestureMath.clickCurlStart(size) : Offset.zero;
-    final toTouch =
-        forward ? ReaderTurnGestureMath.clickCurlEnd(size) : Offset.zero;
+    final fromTouch = forward ? ReaderTurnGestureMath.clickCurlStart(size) : Offset.zero;
+    final toTouch = forward ? ReaderTurnGestureMath.clickCurlEnd(size) : Offset.zero;
     setState(() {
       _activeDirection = forward ? 1 : -1;
       _pendingCommit = true;
       _curlCorner = forward ? Offset(size.width, size.height) : Offset.zero;
-      _animFromTouch = fromTouch;
-      _animToTouch = toTouch;
-      _curlTouch = fromTouch;
-      _animFromProgress = 0.0;
-      _animToProgress = 1.0;
-      _linearProgress = 0.0;
+      _animFromTouch = fromTouch; _animToTouch = toTouch; _curlTouch = fromTouch;
+      _animFromProgress = 0.0; _animToProgress = 1.0; _linearProgress = 0.0;
     });
     _animCtrl.duration = Duration(milliseconds: forward ? 270 : 250);
     _animCtrl.forward(from: 0.0);
@@ -144,8 +161,7 @@ class ReaderPagerViewsState extends State<ReaderPagerViews>
   void _onAnimTick() {
     final t = Curves.easeOutCubic.transform(_animCtrl.value);
     setState(() {
-      _linearProgress =
-          _animFromProgress + (_animToProgress - _animFromProgress) * t;
+      _linearProgress = _animFromProgress + (_animToProgress - _animFromProgress) * t;
       if (_effectiveTurnMode == PageTurnMode.curl && _activeDirection == 1) {
         _curlTouch = Offset.lerp(_animFromTouch, _animToTouch, t)!;
       }
@@ -184,6 +200,11 @@ class ReaderPagerViewsState extends State<ReaderPagerViews>
   }
 
   void _handleTapUp(TapUpDetails details) {
+    if (widget.hasActiveSelection) {
+      widget.onClearSelection?.call();
+      return;
+    }
+    if (widget.onTryTapAnnotation?.call(details.localPosition) == true) return;
     final w = _viewportSize.width;
     final x = details.localPosition.dx;
     if (x < w * 0.30) {
@@ -197,6 +218,7 @@ class ReaderPagerViewsState extends State<ReaderPagerViews>
   }
 
   void _onPanStart(DragStartDetails details) {
+    if (widget.hasActiveSelection) return;
     _flushActiveAnimation();
     _dragStartPos = details.localPosition;
     _curlCorner =
@@ -204,6 +226,7 @@ class ReaderPagerViewsState extends State<ReaderPagerViews>
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
+    if (widget.hasActiveSelection) return;
     final size = _viewportSize;
     if (size.width <= 0 || size.height <= 0) return;
     final dx = details.localPosition.dx - _dragStartPos.dx;
@@ -237,7 +260,7 @@ class ReaderPagerViewsState extends State<ReaderPagerViews>
   }
 
   void _onPanEnd(DragEndDetails details) {
-    if (_activeDirection == 0) return;
+    if (widget.hasActiveSelection || _activeDirection == 0) return;
     final size = _viewportSize;
     final dir = _activeDirection;
     final targetSlot = dir > 0 ? widget.nextItem : widget.prevItem;
@@ -252,18 +275,13 @@ class ReaderPagerViewsState extends State<ReaderPagerViews>
       return;
     }
     _animCtrl.duration = Duration(
-      milliseconds: ReaderTurnGestureMath.computeSettleDurationMs(
-        progress: _linearProgress,
-        commit: commit,
-      ),
+      milliseconds: ReaderTurnGestureMath.computeSettleDurationMs(progress: _linearProgress, commit: commit),
     );
     _pendingCommit = commit;
     _animFromProgress = _linearProgress;
     _animToProgress = commit ? 1.0 : 0.0;
     _animFromTouch = _curlTouch;
-    _animToTouch = commit
-        ? ReaderTurnGestureMath.dragCommitCurlEnd(size, _curlCorner)
-        : _curlCorner;
+    _animToTouch = commit ? ReaderTurnGestureMath.dragCommitCurlEnd(size, _curlCorner) : _curlCorner;
     _animCtrl.forward(from: 0.0);
   }
 
@@ -271,25 +289,23 @@ class ReaderPagerViewsState extends State<ReaderPagerViews>
   Widget build(BuildContext context) {
     if (widget.turnMode == PageTurnMode.scroll) {
       return ReaderContinuousScrollView(
-        key: _scrollKey,
-        blocks: widget.scrollBlocks,
-        bookTitle: widget.bookTitle,
-        initialCharOffset: widget.initialCharOffset,
-        scrollJumpCommand: widget.scrollJumpCommand,
-        config: widget.config,
-        theme: widget.theme,
-        hasPrevChapter: widget.hasPrevChapter,
-        hasNextChapter: widget.hasNextChapter,
-        onNeedAppendNextChapter: widget.onNeedAppendNextChapter,
-        onRequestPrevChapter: widget.onRequestPrevChapter,
-        onTapCenterMenu: widget.onTapCenterMenu,
+        key: _scrollKey, blocks: widget.scrollBlocks, bookTitle: widget.bookTitle,
+        initialCharOffset: widget.initialCharOffset, scrollJumpCommand: widget.scrollJumpCommand,
+        config: widget.config, theme: widget.theme, hasPrevChapter: widget.hasPrevChapter,
+        hasNextChapter: widget.hasNextChapter, onNeedAppendNextChapter: widget.onNeedAppendNextChapter,
+        onRequestPrevChapter: widget.onRequestPrevChapter, onTapCenterMenu: widget.onTapCenterMenu,
         onScrollChapterProgress: widget.onScrollChapterProgress,
+        annotationsByChapter: widget.annotationsByChapter, activeSelection: widget.activeScrollSelection,
+        onLongPressAt: widget.onLongPressScrollAt, onTapAnnotation: widget.onTapScrollAnnotation,
+        onClearSelection: widget.onClearSelection, onViewportChanged: widget.onScrollViewportChanged,
       );
     }
     final size = _viewportSize;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTapUp: _handleTapUp, onPanStart: _onPanStart, onPanUpdate: _onPanUpdate,
+      onTapUp: _handleTapUp,
+      onLongPressStart: widget.onLongPressPage == null ? null : (d) => widget.onLongPressPage!(d.localPosition),
+      onPanStart: _onPanStart, onPanUpdate: _onPanUpdate,
       onPanEnd: _onPanEnd, onPanCancel: () => _onPanEnd(DragEndDetails()),
       child: RepaintBoundary(
         child: CustomPaint(
@@ -300,6 +316,7 @@ class ReaderPagerViewsState extends State<ReaderPagerViews>
             config: widget.config, theme: widget.theme, size: size,
             activeDirection: _activeDirection, linearProgress: _linearProgress,
             curlTouch: _curlTouch, curlCorner: _curlCorner,
+            annotationsByChapter: widget.annotationsByChapter,
           ),
         ),
       ),
