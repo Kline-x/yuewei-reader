@@ -101,13 +101,22 @@ void main() {
       expect(syncFile.existsSync(), isTrue);
       expect(ChapterFileStore.resolveLocalCoverFileSync('local_cover://../../etc/passwd'), isNull);
 
-      // 数据库 v4 索引核验
-      expect(db.schemaVersion, 4);
+      // 数据库 v5 索引核验
+      expect(db.schemaVersion, 5);
       final idxRows = await db
           .customSelect("SELECT name FROM sqlite_master WHERE type = 'index'")
           .get();
       final idxNames = idxRows.map((r) => r.read<String>('name')).toSet();
-      expect(idxNames, containsAll(['idx_bookmarks_book_id', 'idx_reading_sessions_date_key']));
+      expect(
+        idxNames,
+        containsAll([
+          'idx_bookmarks_book_id',
+          'idx_reading_sessions_date_key',
+          'idx_annotations_book_chapter',
+          'idx_annotations_updated_at',
+          'idx_books_group_id',
+        ]),
+      );
 
       // watchTodayReadingMinutes 跨午夜自动归零验证
       final fakeStart = DateTime(2026, 11, 26, 23, 59, 59, 500);
