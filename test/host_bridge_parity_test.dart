@@ -68,12 +68,15 @@ void main() {
         'keepScreenOn',
         'pickLocalBookFile',
         'pickFontFile',
+        'pickImageFile',
         'ttsSpeak',
         'ttsStop',
         'ttsIsAvailable',
         'updateMediaSession',
         'clearMediaSession',
         'exportTextFile',
+        'exportBinaryFile',
+        'shareBinaryFile',
         'pickAndReadTextFile',
         'installApk',
         'openExternalUrl',
@@ -92,6 +95,9 @@ void main() {
       final manifest =
           File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
       final filePathsXml = File('android/app/src/main/res/xml/file_paths.xml');
+      final mediaHelperKt = File(
+        'android/app/src/main/kotlin/com/kline/yuewei_reader/NativeMediaHelper.kt',
+      );
       final updateHelperKt = File(
         'android/app/src/main/kotlin/com/kline/yuewei_reader/NativeAppUpdateHelper.kt',
       );
@@ -128,7 +134,10 @@ void main() {
         expect(manifest, contains(token), reason: 'AndroidManifest 缺少 $token');
       }
       expect(filePathsXml.existsSync(), isTrue);
-      expect(filePathsXml.readAsStringSync(), contains('yuewei_updates/'));
+      final filePathsText = filePathsXml.readAsStringSync();
+      expect(filePathsText, contains('yuewei_updates/'));
+      expect(filePathsText, contains('yuewei_shares/'));
+      expect(mediaHelperKt.existsSync(), isTrue);
 
       expect(updateHelperKt.existsSync(), isTrue);
       final updateKtText = updateHelperKt.readAsStringSync();

@@ -1,6 +1,7 @@
 import AVFoundation
 import Flutter
 import MediaPlayer
+import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
 
@@ -11,19 +12,26 @@ import UniformTypeIdentifiers
   fileprivate enum PickerOperation {
     case pickLocalBook
     case pickFontFile
+    case pickImageFile
     case exportTextFile(tempURL: URL, fallbackName: String)
+    case exportBinaryFile(tempURL: URL, fallbackName: String)
     case pickTextFile
   }
 
   private let channelName = "com.kline.yuewei/host_bridge"
   fileprivate static let maxTextFileBytes: Int = 30 * 1024 * 1024
+  fileprivate static let maxImageFileBytes: Int = 25 * 1024 * 1024
 
   fileprivate var hostChannel: FlutterMethodChannel?
   fileprivate var pendingBookPickerResult: FlutterResult?
   fileprivate var pendingFontPickerResult: FlutterResult?
+  fileprivate var pendingImagePickerResult: FlutterResult?
   fileprivate var pendingExportPickerResult: FlutterResult?
+  fileprivate var pendingExportBinaryResult: FlutterResult?
   fileprivate var pendingTextPickerResult: FlutterResult?
+  fileprivate var pendingShareResult: FlutterResult?
   fileprivate weak var activePickerController: UIDocumentPickerViewController?
+  fileprivate weak var activePhotoPickerController: UIViewController?
   fileprivate var activePickerOperation: PickerOperation?
 
   fileprivate lazy var speechSynthesizer: AVSpeechSynthesizer = {
@@ -53,8 +61,11 @@ import UniformTypeIdentifiers
   fileprivate var isAnyPickerBusy: Bool {
     return pendingBookPickerResult != nil
       || pendingFontPickerResult != nil
+      || pendingImagePickerResult != nil
       || pendingExportPickerResult != nil
+      || pendingExportBinaryResult != nil
       || pendingTextPickerResult != nil
+      || pendingShareResult != nil
   }
 
   override func application(
@@ -108,6 +119,9 @@ import UniformTypeIdentifiers
       case "pickFontFile":
         self.presentFontPicker(result: result)
 
+      case "pickImageFile":
+        self.presentImagePicker(result: result)
+
       case "ttsSpeak":
         self.handleTtsSpeak(call: call, result: result)
 
@@ -125,6 +139,12 @@ import UniformTypeIdentifiers
 
       case "exportTextFile":
         self.presentExportTextPicker(call: call, result: result)
+
+      case "exportBinaryFile":
+        self.presentExportBinaryPicker(call: call, result: result)
+
+      case "shareBinaryFile":
+        self.presentShareBinarySheet(call: call, result: result)
 
       case "pickAndReadTextFile":
         self.presentPickTextPicker(result: result)
@@ -285,6 +305,12 @@ import UniformTypeIdentifiers
   }
 
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    if let activePhoto = activePhotoPickerController,
+      presentationController.presentedViewController === activePhoto
+    {
+      finishCancelledPhotoPicker()
+      return
+    }
     guard let active = activePickerController,
       presentationController.presentedViewController === active
     else {
@@ -293,12 +319,22 @@ import UniformTypeIdentifiers
     finishCancelledPicker()
   }
 
+  private func finishCancelledPhotoPicker() {
+    activePhotoPickerController = nil
+    if let pending = pendingImagePickerResult {
+      pendingImagePickerResult = nil
+      pending(nil)
+    }
+  }
+
   private func finishCancelledPicker() {
     let op = activePickerOperation
     activePickerOperation = nil
     activePickerController = nil
 
     if case .exportTextFile(let tempURL, _) = op {
+      try? FileManager.default.removeItem(at: tempURL.deletingLastPathComponent())
+    } else if case .exportBinaryFile(let tempURL, _) = op {
       try? FileManager.default.removeItem(at: tempURL.deletingLastPathComponent())
     }
 
@@ -310,8 +346,16 @@ import UniformTypeIdentifiers
       pendingFontPickerResult = nil
       pending(nil)
     }
+    if let pending = pendingImagePickerResult {
+      pendingImagePickerResult = nil
+      pending(nil)
+    }
     if let pending = pendingExportPickerResult {
       pendingExportPickerResult = nil
+      pending(nil)
+    }
+    if let pending = pendingExportBinaryResult {
+      pendingExportBinaryResult = nil
       pending(nil)
     }
     if let pending = pendingTextPickerResult {
@@ -344,9 +388,28 @@ import UniformTypeIdentifiers
       guard let pending = pending else { return }
       handlePickedFontFile(urls: urls, pending: pending)
 
+    case .pickImageFile:
+      let pending = pendingImagePickerResult
+      pendingImagePickerResult = nil
+      guard let pending = pending else { return }
+      handlePickedImageDocument(urls: urls, pending: pending)
+
     case .exportTextFile(let tempURL, let fallbackName):
       let pending = pendingExportPickerResult
       pendingExportPickerResult = nil
+      try? FileManager.default.removeItem(at: tempURL.deletingLastPathComponent())
+      guard let pending = pending else { return }
+      let exportedName = urls.first?.lastPathComponent
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      if let name = exportedName, !name.isEmpty {
+        pending(name)
+      } else {
+        pending(fallbackName)
+      }
+
+    case .exportBinaryFile(let tempURL, let fallbackName):
+      let pending = pendingExportBinaryResult
+      pendingExportBinaryResult = nil
       try? FileManager.default.removeItem(at: tempURL.deletingLastPathComponent())
       guard let pending = pending else { return }
       let exportedName = urls.first?.lastPathComponent
@@ -1008,6 +1071,395 @@ extension AppDelegate: AVSpeechSynthesizerDelegate {
           )
         }
       }
+    }
+  }
+}
+
+// MARK: - 原生图片选择、二进制导出与系统分享扩展
+extension AppDelegate {
+  fileprivate func presentImagePicker(result: @escaping FlutterResult) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self else {
+        result(FlutterError(code: "DEALLOCATED", message: "AppDelegate unavailable", details: nil))
+        return
+      }
+      if self.isAnyPickerBusy {
+        result(FlutterError(code: "PICKER_BUSY", message: "已有文件选择请求正在进行", details: nil))
+        return
+      }
+      guard
+        let presenter = self.topViewController(),
+        !presenter.isBeingDismissed,
+        presenter.presentedViewController == nil
+      else {
+        result(FlutterError(code: "NO_VIEW_CONTROLLER", message: "未找到可用界面上下文", details: nil))
+        return
+      }
+      self.pendingImagePickerResult = result
+
+      if #available(iOS 14.0, *) {
+        var config = PHPickerConfiguration()
+        config.filter = .images
+        config.selectionLimit = 1
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = self
+        picker.presentationController?.delegate = self
+        self.activePhotoPickerController = picker
+        presenter.present(picker, animated: true)
+      } else {
+        let picker = UIDocumentPickerViewController(
+          documentTypes: ["public.image"],
+          in: .import
+        )
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        picker.presentationController?.delegate = self
+        self.activePickerOperation = .pickImageFile
+        self.activePickerController = picker
+        presenter.present(picker, animated: true)
+      }
+    }
+  }
+
+  fileprivate func handlePickedImageDocument(urls: [URL], pending: @escaping FlutterResult) {
+    guard let url = urls.first else {
+      pending(nil)
+      return
+    }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let scoped = url.startAccessingSecurityScopedResource()
+      defer {
+        if scoped {
+          url.stopAccessingSecurityScopedResource()
+        }
+      }
+      let rawName = url.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+      let displayName = rawName.isEmpty ? "image.png" : rawName
+      AppDelegate.copyImageToCacheAndComplete(
+        sourceURL: url,
+        displayName: displayName,
+        fallbackName: "image.png",
+        pending: pending
+      )
+    }
+  }
+
+  fileprivate static func copyImageToCacheAndComplete(
+    sourceURL: URL,
+    displayName: String,
+    fallbackName: String,
+    pending: @escaping FlutterResult
+  ) {
+    var destURL: URL?
+    do {
+      let attrs = try FileManager.default.attributesOfItem(atPath: sourceURL.path)
+      if let fileSize = (attrs[.size] as? NSNumber)?.intValue,
+        fileSize > AppDelegate.maxImageFileBytes
+      {
+        throw NSError(
+          domain: "YueweiPicker",
+          code: -2,
+          userInfo: [NSLocalizedDescriptionKey: "图片文件体积超过 25MB 安全上限"]
+        )
+      }
+
+      let targetDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        .appendingPathComponent("picked_images", isDirectory: true)
+      try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+
+      let safeName = AppDelegate.sanitizePickedFileName(displayName, fallback: fallbackName)
+      let stamp = Int64(Date().timeIntervalSince1970 * 1000)
+      let candidate = targetDir.appendingPathComponent("\(stamp)_\(safeName)")
+
+      guard
+        candidate.standardizedFileURL.deletingLastPathComponent() == targetDir.standardizedFileURL
+      else {
+        throw NSError(
+          domain: "YueweiPicker",
+          code: -1,
+          userInfo: [NSLocalizedDescriptionKey: "非法目标文件路径"]
+        )
+      }
+      if FileManager.default.fileExists(atPath: candidate.path) {
+        try FileManager.default.removeItem(at: candidate)
+      }
+      guard FileManager.default.createFile(atPath: candidate.path, contents: nil) else {
+        throw NSError(
+          domain: "YueweiPicker",
+          code: -4,
+          userInfo: [NSLocalizedDescriptionKey: "无法创建目标图片缓存文件"]
+        )
+      }
+      destURL = candidate
+
+      let reader = try FileHandle(forReadingFrom: sourceURL)
+      defer { try? reader.close() }
+      let writer = try FileHandle(forWritingTo: candidate)
+      defer { try? writer.close() }
+
+      var totalBytes = 0
+      while true {
+        guard let chunk = try reader.read(upToCount: 64 * 1024), !chunk.isEmpty else {
+          break
+        }
+        totalBytes += chunk.count
+        if totalBytes > AppDelegate.maxImageFileBytes {
+          throw NSError(
+            domain: "YueweiPicker",
+            code: -2,
+            userInfo: [NSLocalizedDescriptionKey: "图片文件体积超过 25MB 安全上限"]
+          )
+        }
+        try writer.write(contentsOf: chunk)
+      }
+      try writer.synchronize()
+      if totalBytes <= 0 {
+        throw NSError(
+          domain: "YueweiPicker",
+          code: -5,
+          userInfo: [NSLocalizedDescriptionKey: "选中图片内容为空"]
+        )
+      }
+
+      let payload: [String: Any] = [
+        "path": candidate.path,
+        "name": displayName,
+        "size": totalBytes,
+      ]
+      DispatchQueue.main.async {
+        pending(payload)
+      }
+    } catch {
+      if let created = destURL {
+        try? FileManager.default.removeItem(at: created)
+      }
+      DispatchQueue.main.async {
+        pending(
+          FlutterError(code: "COPY_FAILED", message: error.localizedDescription, details: nil)
+        )
+      }
+    }
+  }
+
+  fileprivate func presentExportBinaryPicker(
+    call: FlutterMethodCall,
+    result: @escaping FlutterResult
+  ) {
+    let args = call.arguments as? [String: Any]
+    let rawFileName = (args?["fileName"] as? String) ?? "yuewei_export.png"
+    let fileData = extractBinaryData(from: args?["bytes"])
+    guard let fileData = fileData, !fileData.isEmpty else {
+      result(nil)
+      return
+    }
+    let safeName = AppDelegate.sanitizePickedFileName(rawFileName, fallback: "yuewei_export.png")
+
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self else {
+        result(FlutterError(code: "DEALLOCATED", message: "AppDelegate unavailable", details: nil))
+        return
+      }
+      if self.isAnyPickerBusy {
+        result(FlutterError(code: "PICKER_BUSY", message: "已有文件选择请求正在进行", details: nil))
+        return
+      }
+      guard
+        let presenter = self.topViewController(),
+        !presenter.isBeingDismissed,
+        presenter.presentedViewController == nil
+      else {
+        result(FlutterError(code: "NO_VIEW_CONTROLLER", message: "未找到可用界面上下文", details: nil))
+        return
+      }
+
+      let stagingDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        .appendingPathComponent("yuewei_exports", isDirectory: true)
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+      do {
+        try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        let tempURL = stagingDir.appendingPathComponent(safeName)
+        guard
+          tempURL.standardizedFileURL.deletingLastPathComponent() == stagingDir.standardizedFileURL
+        else {
+          throw NSError(
+            domain: "YueweiExport",
+            code: -1,
+            userInfo: [NSLocalizedDescriptionKey: "非法导出文件路径"]
+          )
+        }
+        try fileData.write(to: tempURL, options: .atomic)
+
+        let picker: UIDocumentPickerViewController
+        if #available(iOS 14.0, *) {
+          picker = UIDocumentPickerViewController(forExporting: [tempURL], asCopy: true)
+        } else {
+          picker = UIDocumentPickerViewController(url: tempURL, in: .exportToService)
+        }
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        picker.presentationController?.delegate = self
+
+        self.pendingExportBinaryResult = result
+        self.activePickerController = picker
+        self.activePickerOperation = .exportBinaryFile(tempURL: tempURL, fallbackName: safeName)
+        presenter.present(picker, animated: true)
+      } catch {
+        try? FileManager.default.removeItem(at: stagingDir)
+        result(
+          FlutterError(code: "EXPORT_PREPARE_FAILED", message: error.localizedDescription, details: nil)
+        )
+      }
+    }
+  }
+
+  fileprivate func presentShareBinarySheet(
+    call: FlutterMethodCall,
+    result: @escaping FlutterResult
+  ) {
+    let args = call.arguments as? [String: Any]
+    let rawFileName = (args?["fileName"] as? String) ?? "yuewei_share.png"
+    guard let fileData = extractBinaryData(from: args?["bytes"]), !fileData.isEmpty else {
+      result(false)
+      return
+    }
+    let safeName = AppDelegate.sanitizePickedFileName(rawFileName, fallback: "yuewei_share.png")
+
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self else {
+        result(false)
+        return
+      }
+      if self.isAnyPickerBusy {
+        result(false)
+        return
+      }
+      guard
+        let presenter = self.topViewController(),
+        !presenter.isBeingDismissed,
+        presenter.presentedViewController == nil
+      else {
+        result(false)
+        return
+      }
+
+      let shareDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        .appendingPathComponent("yuewei_shares", isDirectory: true)
+      do {
+        if FileManager.default.fileExists(atPath: shareDir.path) {
+          try? FileManager.default.removeItem(at: shareDir)
+        }
+        try FileManager.default.createDirectory(at: shareDir, withIntermediateDirectories: true)
+        let fileURL = shareDir.appendingPathComponent(safeName)
+        guard
+          fileURL.standardizedFileURL.deletingLastPathComponent() == shareDir.standardizedFileURL
+        else {
+          result(false)
+          return
+        }
+        try fileData.write(to: fileURL, options: .atomic)
+
+        let activityVC = UIActivityViewController(
+          activityItems: [fileURL],
+          applicationActivities: nil
+        )
+        if let popover = activityVC.popoverPresentationController {
+          popover.sourceView = presenter.view
+          popover.sourceRect = CGRect(
+            x: presenter.view.bounds.midX,
+            y: presenter.view.bounds.midY,
+            width: 0,
+            height: 0
+          )
+          popover.permittedArrowDirections = []
+        }
+
+        self.pendingShareResult = result
+        var completedOnce = false
+        activityVC.completionWithItemsHandler = { [weak self] _, _, _, _ in
+          try? FileManager.default.removeItem(at: shareDir)
+          DispatchQueue.main.async {
+            guard !completedOnce else { return }
+            completedOnce = true
+            let pending = self?.pendingShareResult
+            self?.pendingShareResult = nil
+            pending?(true)
+          }
+        }
+        presenter.present(activityVC, animated: true)
+      } catch {
+        try? FileManager.default.removeItem(at: shareDir)
+        self.pendingShareResult = nil
+        result(false)
+      }
+    }
+  }
+
+  private func extractBinaryData(from raw: Any?) -> Data? {
+    if let typed = raw as? FlutterStandardTypedData {
+      return typed.data
+    }
+    if let data = raw as? Data {
+      return data
+    }
+    return nil
+  }
+}
+
+@available(iOS 14.0, *)
+extension AppDelegate: PHPickerViewControllerDelegate {
+  func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+    guard let active = activePhotoPickerController, picker === active else {
+      picker.dismiss(animated: true)
+      return
+    }
+    activePhotoPickerController = nil
+    let pending = pendingImagePickerResult
+    pendingImagePickerResult = nil
+    picker.dismiss(animated: true)
+
+    guard let pending = pending else { return }
+    guard let provider = results.first?.itemProvider else {
+      pending(nil)
+      return
+    }
+
+    let preferredTypes: [UTType] = [.png, .jpeg, .webP, .gif, .heic, .image]
+    let matchedType =
+      preferredTypes.first { provider.hasItemConformingToTypeIdentifier($0.identifier) } ?? .image
+
+    provider.loadFileRepresentation(forTypeIdentifier: matchedType.identifier) { url, error in
+      if let error = error {
+        DispatchQueue.main.async {
+          pending(
+            FlutterError(code: "COPY_FAILED", message: error.localizedDescription, details: nil)
+          )
+        }
+        return
+      }
+      guard let url = url else {
+        DispatchQueue.main.async {
+          pending(nil)
+        }
+        return
+      }
+      let urlExt = url.pathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
+      let typeExt = matchedType.preferredFilenameExtension ?? ""
+      let resolvedExt = !urlExt.isEmpty ? urlExt : (!typeExt.isEmpty ? typeExt : "png")
+      let suggested = (provider.suggestedName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      let displayName: String
+      if !suggested.isEmpty {
+        let hasExt = !(suggested as NSString).pathExtension.isEmpty
+        displayName = hasExt ? suggested : "\(suggested).\(resolvedExt)"
+      } else {
+        let rawLast = url.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        displayName = rawLast.isEmpty ? "image.\(resolvedExt)" : rawLast
+      }
+      AppDelegate.copyImageToCacheAndComplete(
+        sourceURL: url,
+        displayName: displayName,
+        fallbackName: "image.\(resolvedExt)",
+        pending: pending
+      )
     }
   }
 }

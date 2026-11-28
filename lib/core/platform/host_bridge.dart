@@ -123,6 +123,11 @@ class HostBridge {
     return _pickFileViaMethod('pickFontFile');
   }
 
+  /// 调起双端原生图片选择器选取图片（PNG / JPG / WEBP / GIF），取消或无返回值则返回 null
+  Future<PickedBookFile?> pickImageFile() {
+    return _pickFileViaMethod('pickImageFile');
+  }
+
   Future<PickedBookFile?> _pickFileViaMethod(String method) async {
     try {
       final raw = await _channel.invokeMapMethod<String, dynamic>(method);
@@ -198,13 +203,54 @@ class HostBridge {
   Future<String?> exportTextFile({
     required String fileName,
     required String content,
+  }) {
+    return _invokeTrimmedString('exportTextFile', {
+      'fileName': fileName,
+      'content': content,
+    });
+  }
+
+  /// 调起系统保存选择器导出二进制文件（如书摘分享图片），取消返回 null
+  Future<String?> exportBinaryFile({
+    required String fileName,
+    required Uint8List bytes,
+    String mimeType = 'image/png',
   }) async {
+    if (bytes.isEmpty) return null;
+    final cleanName = fileName.trim();
+    final cleanMime = mimeType.trim();
+    return _invokeTrimmedString('exportBinaryFile', {
+      'fileName': cleanName.isNotEmpty ? cleanName : 'yuewei_export.png',
+      'bytes': bytes,
+      'mimeType': cleanMime.isNotEmpty ? cleanMime : 'image/png',
+    });
+  }
+
+  /// 调起双端原生系统分享面板分享二进制文件（如书摘长图）
+  Future<bool> shareBinaryFile({
+    required String fileName,
+    required Uint8List bytes,
+    String mimeType = 'image/png',
+  }) async {
+    if (bytes.isEmpty) return false;
+    final cleanName = fileName.trim();
+    final cleanMime = mimeType.trim();
+    return _invokeBool('shareBinaryFile', {
+      'fileName': cleanName.isNotEmpty ? cleanName : 'yuewei_share.png',
+      'bytes': bytes,
+      'mimeType': cleanMime.isNotEmpty ? cleanMime : 'image/png',
+    });
+  }
+
+  Future<String?> _invokeTrimmedString(
+    String method,
+    Map<String, dynamic> args,
+  ) async {
     try {
-      final saved = await _channel.invokeMethod<String>('exportTextFile', {
-        'fileName': fileName,
-        'content': content,
-      });
-      return (saved == null || saved.trim().isEmpty) ? null : saved;
+      final saved = await _channel.invokeMethod<String>(method, args);
+      if (saved == null) return null;
+      final trimmed = saved.trim();
+      return trimmed.isEmpty ? null : trimmed;
     } on MissingPluginException {
       return null;
     } on PlatformException {
