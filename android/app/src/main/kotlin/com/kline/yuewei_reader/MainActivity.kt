@@ -65,6 +65,7 @@ class MainActivity : FlutterActivity() {
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private var ttsAndBackupHelper: NativeTtsAndBackupHelper? = null
     private var appUpdateHelper: NativeAppUpdateHelper? = null
+    private var mediaHelper: NativeMediaHelper? = null
     private var requestedPostNotifications = false
 
     @Volatile
@@ -97,10 +98,17 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun isAnyPickerBusy(helper: NativeTtsAndBackupHelper?): Boolean {
-        return pendingFilePickerResult != null ||
-            pendingFontPickerResult != null ||
-            (helper?.isBusy == true)
+    private fun isHostDirectPickerBusy(): Boolean {
+        return pendingFilePickerResult != null || pendingFontPickerResult != null
+    }
+
+    private fun isAnyPickerBusy(
+        helper: NativeTtsAndBackupHelper?,
+        media: NativeMediaHelper?
+    ): Boolean {
+        return isHostDirectPickerBusy() ||
+            (helper?.isBusy == true) ||
+            (media?.isBusy == true)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -109,10 +117,13 @@ class MainActivity : FlutterActivity() {
         hostChannel = channel
         ttsAndBackupHelper?.shutdown()
         appUpdateHelper?.shutdown()
+        mediaHelper?.shutdown()
         val helper = NativeTtsAndBackupHelper(this, ioExecutor) { hostChannel }
         val updateHelper = NativeAppUpdateHelper(this, ioExecutor)
+        val newMediaHelper = NativeMediaHelper(this, ioExecutor)
         ttsAndBackupHelper = helper
         appUpdateHelper = updateHelper
+        mediaHelper = newMediaHelper
 
         registerMediaCommandBridge(bridgeToken) { action ->
             if (hostChannel === channel && !isFinishing && !isDestroyed) {
@@ -166,7 +177,7 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "pickLocalBookFile" -> {
-                    if (isAnyPickerBusy(helper)) {
+                    if (isAnyPickerBusy(helper, newMediaHelper)) {
                         result.error("PICKER_BUSY", "已有文件选择请求正在进行", null)
                         return@setMethodCallHandler
                     }
@@ -193,7 +204,7 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "pickFontFile" -> {
-                    if (isAnyPickerBusy(helper)) {
+                    if (isAnyPickerBusy(helper, newMediaHelper)) {
                         result.error("PICKER_BUSY", "已有文件选择请求正在进行", null)
                         return@setMethodCallHandler
                     }
@@ -221,6 +232,13 @@ class MainActivity : FlutterActivity() {
                         pendingFontPickerResult = null
                         result.error("PICKER_UNAVAILABLE", e.message ?: "无法打开字体选择器", null)
                     }
+                }
+
+                "pickImageFile" -> {
+                    newMediaHelper.pickImageFile(
+                        isHostBusy = isHostDirectPickerBusy() || helper.isBusy,
+                        result = result
+                    )
                 }
 
                 "ttsSpeak" -> {
@@ -264,14 +282,39 @@ class MainActivity : FlutterActivity() {
                     helper.exportTextFile(
                         fileName = fileName,
                         content = content,
-                        isHostBusy = pendingFilePickerResult != null || pendingFontPickerResult != null,
+                        isHostBusy = isHostDirectPickerBusy() || newMediaHelper.isBusy,
+                        result = result
+                    )
+                }
+
+                "exportBinaryFile" -> {
+                    val fileName = call.argument<String>("fileName") ?: "yuewei_export.png"
+                    val bytes = call.argument<ByteArray>("bytes")
+                    val mimeType = call.argument<String>("mimeType")
+                    newMediaHelper.exportBinaryFile(
+                        fileName = fileName,
+                        bytes = bytes,
+                        mimeType = mimeType,
+                        isHostBusy = isHostDirectPickerBusy() || helper.isBusy,
+                        result = result
+                    )
+                }
+
+                "shareBinaryFile" -> {
+                    val fileName = call.argument<String>("fileName") ?: "yuewei_share.png"
+                    val bytes = call.argument<ByteArray>("bytes")
+                    val mimeType = call.argument<String>("mimeType")
+                    newMediaHelper.shareBinaryFile(
+                        fileName = fileName,
+                        bytes = bytes,
+                        mimeType = mimeType,
                         result = result
                     )
                 }
 
                 "pickAndReadTextFile" -> {
                     helper.pickAndReadTextFile(
-                        isHostBusy = pendingFilePickerResult != null || pendingFontPickerResult != null,
+                        isHostBusy = isHostDirectPickerBusy() || newMediaHelper.isBusy,
                         result = result
                     )
                 }
@@ -299,6 +342,9 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (ttsAndBackupHelper?.onActivityResult(requestCode, resultCode, data) == true) {
+            return
+        }
+        if (mediaHelper?.onActivityResult(requestCode, resultCode, data) == true) {
             return
         }
         when (requestCode) {
@@ -520,6 +566,8 @@ class MainActivity : FlutterActivity() {
         ttsAndBackupHelper = null
         appUpdateHelper?.shutdown()
         appUpdateHelper = null
+        mediaHelper?.shutdown()
+        mediaHelper = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -534,6 +582,8 @@ class MainActivity : FlutterActivity() {
         ttsAndBackupHelper = null
         appUpdateHelper?.shutdown()
         appUpdateHelper = null
+        mediaHelper?.shutdown()
+        mediaHelper = null
         ioExecutor.shutdownNow()
         super.onDestroy()
     }

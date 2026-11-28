@@ -3,4 +3,7 @@
     <cache-path
         name="yuewei_updates"
         path="yuewei_updates/" />
+    <cache-path
+        name="yuewei_shares"
+        path="yuewei_shares/" />
 </paths>
