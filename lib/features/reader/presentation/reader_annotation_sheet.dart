@@ -71,9 +71,9 @@ class ReaderAnnotationListTab extends StatelessWidget {
         ),
         Expanded(
           child: ListView.separated(
-            padding: const EdgeInsets.symmetric(vertical: SoftSpacing.xs),
+            padding: const EdgeInsets.fromLTRB(SoftSpacing.lg, SoftSpacing.xs, SoftSpacing.lg, SoftSpacing.lg),
             itemCount: annotations.length,
-            separatorBuilder: (_, _) => Divider(height: 1.0, indent: SoftSpacing.xl, endIndent: SoftSpacing.xl, color: tokens.borderSubtle),
+            separatorBuilder: (_, _) => const SizedBox(height: 8.0),
             itemBuilder: (ctx, idx) => _buildRow(ctx, annotations[idx], tokens),
           ),
         ),
@@ -85,13 +85,20 @@ class ReaderAnnotationListTab extends StatelessWidget {
     final isCurrent = item.chapterIndex == currentChapterIndex;
     final color = AnnotationColor.fromKey(item.colorKey).solidColor(isDark: tokens.isDark);
     final chName = item.chapterTitle.trim().isEmpty ? '第 ${item.chapterIndex + 1} 章' : item.chapterTitle;
+    final bgColor = isCurrent ? tokens.accentSoft.withValues(alpha: 0.14) : tokens.surface.withValues(alpha: 0.45);
+    final borderColor = isCurrent ? tokens.accent.withValues(alpha: 0.35) : tokens.borderSubtle;
 
     return Material(
-      color: isCurrent ? tokens.accentSoft.withValues(alpha: 0.45) : Colors.transparent,
+      color: bgColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14.0),
+        side: BorderSide(color: borderColor, width: isCurrent ? 1.0 : 0.7),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () { Navigator.of(context).pop(); unawaited(onSelectAnnotation(item.chapterIndex, item.startOffset)); },
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(SoftSpacing.xl, SoftSpacing.md, SoftSpacing.sm, SoftSpacing.md),
+          padding: const EdgeInsets.fromLTRB(SoftSpacing.md, SoftSpacing.md, SoftSpacing.xs, SoftSpacing.md),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -104,6 +111,18 @@ class ReaderAnnotationListTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(children: [
+                      if (isCurrent) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 2.0),
+                          decoration: BoxDecoration(
+                            color: tokens.accentSoft,
+                            borderRadius: BorderRadius.circular(6.0),
+                            border: Border.all(color: tokens.accent.withValues(alpha: 0.35), width: 0.7),
+                          ),
+                          child: Text('当前章', style: SoftTypography.micro.copyWith(color: tokens.accent, fontSize: 10.0, fontWeight: FontWeight.w700)),
+                        ),
+                        const SizedBox(width: 6.0),
+                      ],
                       Expanded(child: Text(chName, maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: SoftTypography.cardTitle.copyWith(fontSize: 13.5, color: isCurrent ? tokens.accent : tokens.textPrimary))),
                       const SizedBox(width: 6.0),
@@ -126,14 +145,14 @@ class ReaderAnnotationListTab extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 4.0),
-                    Text(formatTimestamp(item.createdAt), style: SoftTypography.micro.copyWith(color: tokens.textTertiary)),
+                    Text(formatTimestamp(item.createdAt), style: SoftTypography.micro.copyWith(color: tokens.textSecondary)),
                   ],
                 ),
               ),
               IconButton(
                 tooltip: '删除划线', constraints: const BoxConstraints(minWidth: 44.0, minHeight: 44.0),
                 onPressed: () => db.softDeleteAnnotation(item.id),
-                icon: Icon(Icons.delete_outline_rounded, size: 19.0, color: tokens.textTertiary),
+                icon: Icon(Icons.delete_outline_rounded, size: 19.0, color: tokens.textSecondary),
               ),
             ],
           ),

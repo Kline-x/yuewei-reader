@@ -110,7 +110,7 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
         ),
       ),
       onCopySelection: _handleCopySelection,
-      onBack: () => Navigator.of(context).pop(),
+      onBack: () => Navigator.of(context).maybePop(),
       onTapTts: () => ReaderTtsBinding.onTapHeadphone(
         context: context, ttsState: tts, ttsNotifier: _ttsNotifier, session: _session,
         currentItem: slots.current, isScrollMode: isScrollMode,

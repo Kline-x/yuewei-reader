@@ -198,7 +198,7 @@ class _SyncAndBackupPageState extends ConsumerState<SyncAndBackupPage> {
           ]),
           const SizedBox(height: 8.0),
           Text(
-            '一键导出书架藏书、阅读进度、书签摘录、自定义书源与意境排版设置；本地导入电子书仅同步进度元数据，不含庞大正文。',
+            '当前支持 v2 全量快照导出与无损合并，包含书籍、书架分组、书签、划线批注、阅读进度与设置（及自定义书源）；本地导入电子书仅同步进度元数据，不含庞大正文。',
             style: SoftTypography.body.copyWith(color: tokens.textSecondary),
           ),
           const SizedBox(height: SoftSpacing.lg),

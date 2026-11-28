@@ -164,7 +164,7 @@ class _SyncWebdavCardState extends ConsumerState<SyncWebdavCard> {
           ]),
           const SizedBox(height: 6.0),
           Text(
-            '遵循 RFC 4918 协议将书架进度、书签与自定义书源同步至私有网盘，多端按最近阅读时间无损合并。',
+            '遵循 RFC 4918 协议将书籍、书架分组、书签、划线批注、阅读进度与设置及自定义书源同步至私有网盘，多端按最近阅读时间无损合并。',
             style: SoftTypography.body.copyWith(color: tokens.textSecondary),
           ),
           const SizedBox(height: 6.0),

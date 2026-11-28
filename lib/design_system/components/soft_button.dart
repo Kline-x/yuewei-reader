@@ -15,6 +15,8 @@ class SoftButton extends StatelessWidget {
     this.compact = false,
     this.expand = false,
     this.isLoading = false,
+    this.backgroundColor,
+    this.foregroundColor,
   });
 
   final String label;
@@ -24,6 +26,8 @@ class SoftButton extends StatelessWidget {
   final bool compact;
   final bool expand;
   final bool isLoading;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
 
   @override
   Widget build(BuildContext context) {
@@ -36,20 +40,20 @@ class SoftButton extends StatelessWidget {
 
     switch (tone) {
       case SoftButtonTone.primary:
-        bg = tokens.accent;
-        fg = tokens.onAccent;
+        bg = backgroundColor ?? tokens.accent;
+        fg = foregroundColor ?? tokens.onAccent;
         side = BorderSide.none;
       case SoftButtonTone.tonal:
-        bg = tokens.surface;
-        fg = tokens.textPrimary;
+        bg = backgroundColor ?? tokens.surface;
+        fg = foregroundColor ?? tokens.textPrimary;
         side = BorderSide(color: tokens.borderSubtle, width: 0.8);
       case SoftButtonTone.ghost:
-        bg = Colors.transparent;
-        fg = tokens.textSecondary;
+        bg = backgroundColor ?? Colors.transparent;
+        fg = foregroundColor ?? tokens.textSecondary;
         side = BorderSide.none;
       case SoftButtonTone.danger:
-        bg = tokens.danger;
-        fg = tokens.onDanger;
+        bg = backgroundColor ?? tokens.danger;
+        fg = foregroundColor ?? tokens.onDanger;
         side = BorderSide.none;
     }
 

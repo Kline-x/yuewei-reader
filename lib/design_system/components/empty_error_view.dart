@@ -12,6 +12,12 @@ class EmptyErrorView extends StatelessWidget {
     this.description,
     this.actionLabel,
     this.onAction,
+    this.iconColor,
+    this.iconBackgroundColor,
+    this.titleColor,
+    this.descriptionColor,
+    this.actionBackgroundColor,
+    this.actionForegroundColor,
   });
 
   final IconData icon;
@@ -19,6 +25,12 @@ class EmptyErrorView extends StatelessWidget {
   final String? description;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final Color? iconColor;
+  final Color? iconBackgroundColor;
+  final Color? titleColor;
+  final Color? descriptionColor;
+  final Color? actionBackgroundColor;
+  final Color? actionForegroundColor;
 
   @override
   Widget build(BuildContext context) {
@@ -36,17 +48,17 @@ class EmptyErrorView extends StatelessWidget {
               width: 60.0,
               height: 60.0,
               decoration: BoxDecoration(
-                color: tokens.accentSoft,
+                color: iconBackgroundColor ?? tokens.accentSoft,
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, size: 28.0, color: tokens.accent),
+              child: Icon(icon, size: 28.0, color: iconColor ?? tokens.accent),
             ),
             const SizedBox(height: SoftSpacing.lg),
             Text(
               title,
               textAlign: TextAlign.center,
               style: SoftTypography.sectionTitle
-                  .copyWith(color: tokens.textPrimary),
+                  .copyWith(color: titleColor ?? tokens.textPrimary),
             ),
             if (description != null && description!.isNotEmpty) ...[
               const SizedBox(height: SoftSpacing.sm),
@@ -54,7 +66,7 @@ class EmptyErrorView extends StatelessWidget {
                 description!,
                 textAlign: TextAlign.center,
                 style: SoftTypography.body
-                    .copyWith(color: tokens.textSecondary),
+                    .copyWith(color: descriptionColor ?? tokens.textSecondary),
               ),
             ],
             if (actionLabel != null && onAction != null) ...[
@@ -63,6 +75,8 @@ class EmptyErrorView extends StatelessWidget {
                 label: actionLabel!,
                 onPressed: onAction,
                 compact: true,
+                backgroundColor: actionBackgroundColor,
+                foregroundColor: actionForegroundColor,
               ),
             ],
           ],
