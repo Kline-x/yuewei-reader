@@ -194,7 +194,7 @@ class HostBridge {
     }
   }
 
-  /// 调起系统保存选择器导出 UTF-8 文本文件（JSON/TXT），取消返回 null
+  /// 调起系统保存选择器导出 UTF-8 文本文件（JSON/TXT/MD），取消返回 null
   Future<String?> exportTextFile({
     required String fileName,
     required String content,

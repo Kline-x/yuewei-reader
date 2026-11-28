@@ -277,7 +277,15 @@ class _StatsRoutePageState extends ConsumerState<_StatsRoutePage> {
       loadSamples: _loadSamples,
       refreshSignal: _refreshSignal,
       hasTtsCapsule: hasTtsCapsule,
-      onOpenBook: (rank) => context.push('/reader/${rank.bookId}'),
+      onOpenBook: (rank) async {
+        final book = await db.getBookById(rank.bookId);
+        if (!context.mounted) return;
+        if (book == null || !book.isInShelf) {
+          AppFeedback.showInfo(context, '该书已移出书架，仅保留历史阅读时长');
+          return;
+        }
+        context.push('/reader/${rank.bookId}');
+      },
     );
   }
 }

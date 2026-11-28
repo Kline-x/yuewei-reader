@@ -151,6 +151,7 @@ class _DropHandle extends StatefulWidget {
 }
 
 class _DropHandleState extends State<_DropHandle> {
+  // 保持 44dp 最小触控拖拽热区，避免缩小视觉水滴后难以抓握
   static const double _boxSize = 44.0;
   Offset _dragRef = Offset.zero;
 
@@ -177,15 +178,16 @@ class _DropPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final tipX = isStart ? 28.0 : 16.0;
-    final bulbCenter = Offset(isStart ? 18.0 : 26.0, 17.0);
+    // 缩短竖杆并上提紧凑球心，降低紧凑行距下对下一行字头的遮挡
+    final bulbCenter = Offset(isStart ? 20.0 : 24.0, 11.5);
     final paint = Paint()..color = color..style = PaintingStyle.fill;
     final linePaint = Paint()..color = color..strokeWidth = 2.0..strokeCap = StrokeCap.round;
-    canvas.drawLine(Offset(tipX, 0.0), Offset(tipX, 12.0), linePaint);
-    canvas.drawCircle(bulbCenter, 7.5, paint);
+    canvas.drawLine(Offset(tipX, 0.0), Offset(tipX, 7.5), linePaint);
+    canvas.drawCircle(bulbCenter, 5.8, paint);
     final tri = Path()
-      ..moveTo(tipX, 4.0)
-      ..lineTo(bulbCenter.dx - 5.5, bulbCenter.dy - 2.0)
-      ..lineTo(bulbCenter.dx + 5.5, bulbCenter.dy - 2.0)
+      ..moveTo(tipX, 2.5)
+      ..lineTo(bulbCenter.dx - 4.2, bulbCenter.dy - 1.5)
+      ..lineTo(bulbCenter.dx + 4.2, bulbCenter.dy - 1.5)
       ..close();
     canvas.drawPath(tri, paint);
   }

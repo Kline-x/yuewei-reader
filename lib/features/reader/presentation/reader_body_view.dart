@@ -148,17 +148,7 @@ class ReaderBodyView extends StatelessWidget {
         if (loading)
           Center(child: CircularProgressIndicator(color: paper.accent))
         else if (errorMsg != null || currentItem == null)
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onToggleMenu,
-            child: EmptyErrorView(
-              icon: Icons.wifi_off_rounded,
-              title: '章节加载失败',
-              description: errorMsg,
-              actionLabel: '重新加载',
-              onAction: onRetry,
-            ),
-          )
+          _buildErrorView(context)
         else
           ReaderPagerViews(
             key: pagerKey,
@@ -266,6 +256,52 @@ class ReaderBodyView extends StatelessWidget {
             onOpenTypography: onOpenTypography,
           ),
         ],
+      ],
+    );
+  }
+
+  /// 阅读器加载失败视图：前景严格适配纸面色板，并在顶栏收起时提供安全区返回按钮
+  Widget _buildErrorView(BuildContext context) {
+    final onPaperAccent =
+        paper.isDark ? const Color(0xFF062119) : Colors.white;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onToggleMenu,
+          child: ColoredBox(
+            color: paper.background,
+            child: EmptyErrorView(
+              icon: Icons.wifi_off_rounded,
+              title: '章节加载失败',
+              description: errorMsg,
+              actionLabel: '重新加载',
+              onAction: onRetry,
+              iconColor: paper.accent,
+              iconBackgroundColor: paper.accent.withValues(alpha: 0.14),
+              titleColor: paper.textColor,
+              descriptionColor: paper.secondaryText,
+              actionBackgroundColor: paper.accent,
+              actionForegroundColor: onPaperAccent,
+            ),
+          ),
+        ),
+        if (!menuVisible)
+          Positioned(
+            top: topSafe + 4.0,
+            left: 8.0,
+            child: IconButton(
+              tooltip: '返回',
+              constraints: const BoxConstraints(minWidth: 44.0, minHeight: 44.0),
+              onPressed: onBack,
+              icon: Icon(
+                Icons.arrow_back_ios_new_rounded,
+                size: 19.0,
+                color: paper.textColor,
+              ),
+            ),
+          ),
       ],
     );
   }

@@ -27,6 +27,7 @@ class AppFeedback {
     BuildContext context,
     String message, {
     bool isError = false,
+    IconData? icon,
     Duration duration = const Duration(milliseconds: 2100),
   }) {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
@@ -36,6 +37,10 @@ class AppFeedback {
 
     final tokens = SoftTokens.of(context);
     final topPad = MediaQuery.paddingOf(context).top;
+    final resolvedIcon = icon ??
+        (isError
+            ? Icons.error_outline_rounded
+            : Icons.check_circle_outline_rounded);
 
     final entry = OverlayEntry(
       builder: (_) => Positioned(
@@ -70,9 +75,7 @@ class AppFeedback {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      isError
-                          ? Icons.error_outline_rounded
-                          : Icons.check_circle_outline_rounded,
+                      resolvedIcon,
                       size: 16.0,
                       color: isError ? tokens.onDanger : tokens.accent,
                     ),
@@ -100,6 +103,20 @@ class AppFeedback {
     overlay.insert(entry);
     _activeToast = entry;
     _toastTimer = Timer(duration, _dismissActiveToast);
+  }
+
+  /// 轻量中性信息提示（沿用顶部悬浮 Toast，无误导成功勾选图标）
+  static void showInfo(
+    BuildContext context,
+    String message, {
+    Duration duration = const Duration(milliseconds: 2200),
+  }) {
+    showToast(
+      context,
+      message,
+      icon: Icons.info_outline_rounded,
+      duration: duration,
+    );
   }
 
   /// 主屏底栏上方撤销条（真延迟销毁触发器）

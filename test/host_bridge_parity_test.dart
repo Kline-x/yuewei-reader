@@ -145,6 +145,9 @@ void main() {
       for (final token in ['isHighSurrogate', 'override fun onStop', 'AUDIOFOCUS_LOSS']) {
         expect(ttsHelperKt, contains(token));
       }
+      for (final token in ['"text/markdown"', '"text/plain"', '"application/json"', 'Intent.EXTRA_TITLE']) {
+        expect(ttsHelperKt, contains(token), reason: 'Android exportTextFile 缺少 MIME/标题映射 $token');
+      }
 
       for (final token in [
         'yuewei_tts_playback',

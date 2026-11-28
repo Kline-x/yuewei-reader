@@ -462,10 +462,12 @@ class NativeTtsAndBackupHelper(
             return
         }
         val safeTitle = fileName.trim().ifEmpty { "yuewei_backup.json" }
-        val mime = if (safeTitle.lowercase(Locale.ROOT).endsWith(".txt")) {
-            "text/plain"
-        } else {
-            "application/json"
+        val lowerTitle = safeTitle.lowercase(Locale.ROOT)
+        // 为 Markdown 与纯文本指定精准 MIME，防止 Android SAF 自动追加 .json 后缀
+        val mime = when {
+            lowerTitle.endsWith(".md") -> "text/markdown"
+            lowerTitle.endsWith(".txt") -> "text/plain"
+            else -> "application/json"
         }
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
