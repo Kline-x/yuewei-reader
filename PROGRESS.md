@@ -14,6 +14,7 @@
 | **M4** | `6f8c79e` | 已完成 | 仓库门面、治理文档体系、GitHub Actions CI/CD 与 iOS 对等核验 | CI Run `#45515717930` 全绿（门禁单测 + Android APK + `macos-latest` iOS 无签名构建）· `v1.0.0` 发版就绪 |
 | **M5** | `v1.0.1` | 已完成 | 24 项全量加固、v4 索引升级与 GitHub Release 应用内在线更新 | `78/78` 测试 · `0` analyze issues · `131` 文件最大 `348` 行 · K60 两轮零缺陷 |
 | **M6** | `v1.1.0` | 已完成 | 全局后台听书胶囊、双端系统媒控、轻量自定义字体与自适应双页排版 | `101/101` 测试 · `0` analyze issues · `145` 文件最大 `349` 行 · K60 两轮零缺陷 |
+| **M7** | `v1.2.0` | 已完成 | 划线批注与 Markdown 导出、书架分组/多选、心流统计、冷启动节流追更 | `135/135` 测试 · `0` analyze issues · `180` 文件最大 `348` 行 · K60 两轮零缺陷 |
 
 ---
 
@@ -95,3 +96,23 @@
   - 单元测试：`flutter test` **101/101**（19 个测试文件）全绿通过。
   - 正式签名 Android 产物：`app-release.apk`（`arm64-v8a`，`1.1.0+3`）体积 **29,352,387 字节**，SHA-256：`5dcd57b7d2171b791076f7c5660ecf4571ed1a8a06182645d364dbdb3076defa`，`apksigner` 证书指纹：`4d5632e3d50e16383185ff0555723321fa643aa25e6d5da60c44e68b98c92eea`。
   - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：两轮真机扩大范围回归零缺陷闭环，正式签名自覆盖升级成功、强杀冷启 **1000ms**；实测局域网 4 位配对码传字体/小说与 401/400 拦截及退页停服、精细滑杆与字体实时切换/删除回落、横屏双页对开步进 2 与奇数末页跨章对齐、全局悬浮胶囊后台自动跨章（本地 3 章/6 章）与通知栏媒控卡片联动、`v1.1.0 (3)` 净空抬升后设置「检查应用更新」完整露出实网校验最新与书架撤销条抬升零遮挡、`POST_NOTIFICATIONS` 温和申请及 `logcat` 彻底清零 `SetInheritedOpacity` 与零异常崩溃。
+
+### M7 — 划线批注笔记导出、书架分组批量、心流统计与冷启动静默追更 (`1.2.0+4` / `v1.2.0`)
+- **核心交付**：
+  - **数据库 Schema `v5`、Sync 快照 `v2` 与换源批注重映射**：
+    - Drift 数据库升至 `schemaVersion = 5`（`db_migrations.dart` 渐进式幂等迁移 `v1~v4 -> v5`），新增 `Annotations` 与 `ShelfGroups` 表并在 `Books` 新增 `groupId`；拆分独立 `AnnotationDaoExt`、`ShelfGroupDaoExt`、`ReadingStatsDaoExt` 扩展。
+    - `BackupSnapshotCodec.currentVersion` 升至 `2`，支持 `annotations`、`shelfGroups`（含 `isDeleted` 墓碑传播）与 `books.groupId` LWW 合并并 100% 向下兼容 `v1` 快照；`ShelfSourceSwitcher` 在换源同一事务内按章标题规范化匹配重映射未删除书签与批注，越界安全 `clamp` 兜底。
+  - **正文选词、4 色 × 3 样式划线批注与结构化 Markdown 导出**：
+    - `ReaderTextHitTester` 与 `ScrollTextHitTester` 打通单页、横屏双页对开与连续滚动三种阅读模式精准字符坐标命中、选区矩形计算及左右 44dp 水滴手柄微调；选区/弹窗激活态自动暂停音量键翻页拦截。
+    - `ReaderAnnotationPainter` 统一绘制 4 色（琥珀金/青翠绿/绯红/靛青）× 3 样式（高光/直线/波浪），短按已划线区域支持改色、改样式、编辑批注与软删除；「书签 | 划线笔记」双页签抽屉支持按章跳转定位，并经 `AnnotationMarkdownExporter` 与 `HostBridge.exportTextFile`（Android 原生支持 `.md -> text/markdown`）导出结构化 Markdown 笔记。
+  - **书架自定义分组、长按多选批量操作与心流统计洞察中心 (`/stats`)**：
+    - 书架新增水平分组胶囊栏与分组管理抽屉（新建/重命名/上移下移排序/删组不删书并自动回退「全部」），长按进入多选模式并禁用左滑，底部批量操作栏支持移动分组、智能置顶、批量缓存最新 3 章与移出书架，基于 `SoftSpacing.bottomClearance` 与悬浮听书胶囊及底栏三层共存零重叠。
+    - 新增 `lib/features/stats/` 纯手绘心流统计引擎与 `/stats` 路由页面（总时长/连续打卡/90 天热力格子/24 小时心流时段柱图/藏书 Top 10 榜），串联书架 Bento「今日心流」与设置页「累计阅读」直达入口，并拦截已移出书架的「未知书籍」误跳报错。
+  - **冷启动节流静默追更与 Wi-Fi 预缓调度器**：
+    - 新增 `ShelfAutoUpdateScheduler`（纯 Dart `NetworkInterface.list()` Wi-Fi 探测 + 6/12/24h 持久化冷却节流 + 启动 4 秒可取消定时器 + 发现更新仅 Wi-Fi 静默预缓最新 3 章），并在设置页落地 `SettingsAutoUpdateCard`。
+- **实测门禁与构建指标**：
+  - 代码体积门禁：`lib/` 与 `test/` 共 **180 个**非生成 `.dart` 文件，**100% 严格 `<= 350` 行**（单文件最大 **348 行**，累计 **42,066 行**）。
+  - 静态分析：`flutter analyze` **0 issues**；`swiftc -parse ios/Runner/AppDelegate.swift` 与 `plutil -lint ios/Runner/Info.plist` 通过。
+  - 单元测试：`flutter test` **135/135**（`29` 个测试文件）全绿通过。
+  - 正式签名 Android 产物：`app-release.apk`（`arm64-v8a`，`1.2.0+4`）体积 **29,747,443 字节**（29.7 MB），SHA-256：`198da9659746f35148b66a907696007d6cc199d66368e16ae070e834451d9593`，`apksigner` 证书指纹：`4d5632e3d50e16383185ff0555723321fa643aa25e6d5da60c44e68b98c92eea`。
+  - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：两轮覆盖升级实测闭环零缺陷。首轮从 `v1.1.0 (3)` 直接 `adb install -r` 覆盖验证 DB `v4 -> v5` 无损热迁移（旧书/进度/心流时长/12 源完好），强杀冷启 **863ms**，实测冷启动静默追更节流、分组多选三层胶囊净空、`/stats` 热力图与柱图互动、三模式长按选词/音量键保护/4×3 划线批注/跨章跳转、`v2` 快照导出与《斗破苍穹》换源批注重映射，并排查记录 5 项改进问题；二轮升版 `1.2.0+4` 原位覆盖（冷启 **907ms**）专项复验 5 项统一修复全部达标（SAF 落盘纯粹 `.md` 后缀、暗色划线笔记当前章柔边与高对比度、`/stats` 离架「未知书籍」柔和提示拦截、同步页 `v2` 全范围文案、分页水滴手柄紧致不压字头），设置页展示 `v1.2.0 (4)` 实网校验「已是最新版本 (v1.2.0)」，`logcat` 全程零应用异常崩溃、无 Overflow 与 `SetInheritedOpacity`。
