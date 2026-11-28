@@ -8,10 +8,12 @@ import '../../../design_system/feedback/app_feedback.dart';
 import '../../../design_system/tokens/soft_metrics.dart';
 import '../../../design_system/tokens/soft_tokens.dart';
 import '../backup_snapshot_codec.dart';
+import '../webdav_auto_sync_scheduler.dart';
 import '../webdav_sync_client.dart';
 import '../webdav_sync_coordinator.dart';
+import 'sync_webdav_auto_section.dart';
 
-/// WebDAV 云同步配置与双向同步卡片（兼容坚果云 / Nextcloud / Alist，严控 <= 260 行）
+/// WebDAV 云同步配置与双向同步卡片（兼容坚果云 / Nextcloud / Alist，严控 <= 320 行）
 class SyncWebdavCard extends ConsumerStatefulWidget {
   const SyncWebdavCard({
     super.key,
@@ -94,6 +96,7 @@ class _SyncWebdavCardState extends ConsumerState<SyncWebdavCard> {
 
   Future<void> _saveOnly() => _runAction('save', () async {
         await WebdavSyncClient.saveConfig(ref.read(appDatabaseProvider), _currentConfig());
+        await ref.read(webdavAutoSyncControllerProvider.notifier).reloadFromDb();
         if (mounted) AppFeedback.showToast(context, '已保存 WebDAV 账号配置');
       });
 
@@ -101,6 +104,7 @@ class _SyncWebdavCardState extends ConsumerState<SyncWebdavCard> {
         final cfg = _currentConfig();
         await WebdavSyncClient(config: cfg).testConnection();
         await WebdavSyncClient.saveConfig(ref.read(appDatabaseProvider), cfg);
+        await ref.read(webdavAutoSyncControllerProvider.notifier).reloadFromDb();
         if (mounted) AppFeedback.showToast(context, '连接测试通过，WebDAV 认证正常');
       });
 
@@ -113,6 +117,7 @@ class _SyncWebdavCardState extends ConsumerState<SyncWebdavCard> {
           codec: ref.read(backupSnapshotCodecProvider),
         );
         final now = await WebdavSyncClient.markSyncedNow(db);
+        await ref.read(webdavAutoSyncControllerProvider.notifier).reloadFromDb();
         if (res.mergedFromRemote) {
           await widget.onPreferencesUpdated?.call();
         }
@@ -130,11 +135,13 @@ class _SyncWebdavCardState extends ConsumerState<SyncWebdavCard> {
         await WebdavSyncClient.saveConfig(db, cfg);
         final raw = await WebdavSyncClient(config: cfg).downloadBackup();
         if (raw == null) {
+          await ref.read(webdavAutoSyncControllerProvider.notifier).reloadFromDb();
           if (mounted) AppFeedback.showToast(context, '云端尚无备份文件，请先执行一次上传', isError: true);
           return;
         }
         final summary = await ref.read(backupSnapshotCodecProvider).mergeSnapshotJson(raw);
         final now = await WebdavSyncClient.markSyncedNow(db);
+        await ref.read(webdavAutoSyncControllerProvider.notifier).reloadFromDb();
         if (!mounted) return;
         setState(() => _lastSyncAt = now);
         await widget.onRestored(summary);
@@ -210,6 +217,10 @@ class _SyncWebdavCardState extends ConsumerState<SyncWebdavCard> {
             const SizedBox(width: SoftSpacing.sm),
             Expanded(child: SoftButton(label: '从云端拉取合并', icon: Icons.cloud_download_outlined, tone: SoftButtonTone.tonal, expand: true, isLoading: _busyAction == 'download', onPressed: _isBusy ? null : _downloadAndMerge)),
           ]),
+          const SizedBox(height: SoftSpacing.lg),
+          Divider(height: 1.0, color: tokens.borderSubtle),
+          const SizedBox(height: SoftSpacing.xs),
+          const SyncWebdavAutoSection(),
         ]),
       ),
     );

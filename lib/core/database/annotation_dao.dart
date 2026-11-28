@@ -1,7 +1,38 @@
 import 'dart:math' as math;
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 import 'app_database.dart';
 import 'db_migrations.dart';
+
+/// 跨书笔记聚合视图模型（关联书籍名称、作者与在架状态）
+@immutable
+class AnnotationWithBook {
+  const AnnotationWithBook({
+    required this.annotation,
+    required this.bookTitle,
+    required this.bookAuthor,
+    required this.isInShelf,
+  });
+
+  final Annotation annotation;
+  final String bookTitle;
+  final String bookAuthor;
+  final bool isInShelf;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AnnotationWithBook &&
+          runtimeType == other.runtimeType &&
+          annotation == other.annotation &&
+          bookTitle == other.bookTitle &&
+          bookAuthor == other.bookAuthor &&
+          isInShelf == other.isInShelf;
+
+  @override
+  int get hashCode =>
+      Object.hash(annotation, bookTitle, bookAuthor, isInShelf);
+}
 
 /// 章节标题规范化（trim 并折叠连续空白为单个空格）
 String normalizeChapterTitleSpaces(String raw) =>
@@ -196,5 +227,44 @@ extension AnnotationDaoExt on AppDatabase {
     return (select(annotations)
           ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
         .get();
+  }
+
+  JoinedSelectStatement<HasResultSet, dynamic> _buildAllAnnotationsWithBookQuery() {
+    return select(annotations).join([
+      leftOuterJoin(books, books.id.equalsExp(annotations.bookId)),
+    ])
+      ..where(annotations.isDeleted.equals(false))
+      ..orderBy([
+        OrderingTerm.desc(annotations.updatedAt),
+        OrderingTerm.asc(annotations.chapterIndex),
+        OrderingTerm.asc(annotations.startOffset),
+        OrderingTerm.asc(annotations.createdAt),
+      ]);
+  }
+
+  AnnotationWithBook _mapAnnotationWithBookRow(TypedResult row) {
+    final ann = row.readTable(annotations);
+    final book = row.readTableOrNull(books);
+    final rawTitle = book?.title.trim() ?? '';
+    return AnnotationWithBook(
+      annotation: ann,
+      bookTitle:
+          book == null ? '离架藏书' : (rawTitle.isEmpty ? '离架藏书' : book.title),
+      bookAuthor: book?.author ?? '',
+      isInShelf: book?.isInShelf ?? false,
+    );
+  }
+
+  /// 实时监听全书架跨书未删除笔记（左连接书籍信息，按最近更新降序、章节与偏移升序）
+  Stream<List<AnnotationWithBook>> watchAllAnnotationsWithBook() {
+    return _buildAllAnnotationsWithBookQuery().watch().map(
+          (rows) => rows.map(_mapAnnotationWithBookRow).toList(growable: false),
+        );
+  }
+
+  /// 获取全书架跨书未删除笔记（左连接书籍信息，物理缺失书籍回落为「离架藏书」）
+  Future<List<AnnotationWithBook>> getAllAnnotationsWithBook() async {
+    final rows = await _buildAllAnnotationsWithBookQuery().get();
+    return rows.map(_mapAnnotationWithBookRow).toList(growable: false);
   }
 }
