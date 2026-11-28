@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import '../../core/database/app_database.dart';
 import '../../core/storage/chapter_file_store.dart';
+import '../reader/domain/purge_rule_models.dart';
 import '../sources/domain/book_match_models.dart';
 import '../sources/domain/book_source_rule.dart';
 import 'backup_snapshot_v2_lww.dart';
@@ -250,4 +251,15 @@ class BackupSnapshotLww {
         'excerpt': bm.excerpt,
         'createdAt': bm.createdAt.toUtc().toIso8601String(),
       };
+
+  /// 对 reader_purge_rules_v1 偏好值执行条级 LWW 双向无损合并（含软删墓碑传播）
+  static String? mergePurgeRulesPreference(String? localRaw, String remoteRaw) {
+    final remoteRules = tryDecodePurgeRulesJson(remoteRaw);
+    if (remoteRules == null) return null;
+    final localRules = tryDecodePurgeRulesJson(localRaw);
+    if (localRules == null) {
+      return encodePurgeRulesJson(remoteRules);
+    }
+    return encodePurgeRulesJson(mergePurgeRulesLww(localRules, remoteRules));
+  }
 }

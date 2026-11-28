@@ -5,6 +5,7 @@ import '../../core/database/annotation_dao.dart';
 import '../../core/database/app_database.dart';
 import '../../core/database/shelf_group_dao.dart';
 import '../../core/storage/chapter_file_store.dart';
+import '../reader/domain/purge_rule_repository.dart';
 import '../sources/domain/book_source_rule.dart';
 import 'backup_snapshot_lww.dart';
 import 'backup_snapshot_v2_lww.dart';
@@ -267,6 +268,14 @@ class BackupSnapshotCodec {
       final k = entry.key.toString();
       final v = entry.value?.toString();
       if (v == null || !AppDatabase.isSyncablePreferenceKey(k)) continue;
+      if (k == kPrefPurgeRules) {
+        final mergedRules =
+            BackupSnapshotLww.mergePurgeRulesPreference(existingMap[k], v);
+        if (mergedRules != null && mergedRules != existingMap[k]) {
+          await db.setPreference(k, mergedRules, touchSyncTimestamp: false);
+        }
+        continue;
+      }
       if (existingMap.containsKey(k) && !canOverwrite) continue;
       await db.setPreference(k, v, touchSyncTimestamp: false);
     }
