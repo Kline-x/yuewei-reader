@@ -8,6 +8,7 @@ import '../../sources/engine/book_metadata_sanitizer.dart';
 import '../../sources/engine/rule_evaluator.dart';
 import 'charset_and_txt_parser.dart';
 import 'epub_archive_utils.dart';
+import 'epub_illustration_extractor.dart';
 
 class _ManifestItem {
   const _ManifestItem(this.id, this.resolvedPath, this.mediaType, this.properties);
@@ -18,7 +19,7 @@ class _ManifestItem {
   final String properties;
 }
 
-/// 标准 EPUB 2/3 后台解析引擎（ZIP 炸弹防护 + XML/HTML 清洗 + ContentPipeline）
+/// 标准 EPUB 2/3 后台解析引擎（ZIP 炸弹防护 + XML/HTML 清洗 + 内嵌插图抽取 + ContentPipeline）
 class EpubBookParser {
   const EpubBookParser._();
 
@@ -37,18 +38,14 @@ class EpubBookParser {
     return Isolate.run(() => parseSync(bytes: safeBytes, fileName: fileName));
   }
 
-  /// 同步解析 EPUB 字节流（提取元数据、封面、目录映射与 XHTML 正文）
+  /// 同步解析 EPUB 字节流（提取元数据、封面、目录映射、内嵌插图与 XHTML 正文）
   static LocalParsedBook parseSync({
     required List<int> bytes,
     required String fileName,
     int maxEntries = EpubArchiveUtils.maxZipEntries,
     int maxUncompressedBytes = EpubArchiveUtils.maxUncompressedBytes,
   }) {
-    final archive = EpubArchiveUtils.decodeZipSafely(
-      bytes,
-      maxEntries: maxEntries,
-      maxUncompressed: maxUncompressedBytes,
-    );
+    final archive = EpubArchiveUtils.decodeZipSafely(bytes, maxEntries: maxEntries, maxUncompressed: maxUncompressedBytes);
     final budget = EpubByteBudget(maxUncompressedBytes: maxUncompressedBytes);
 
     final exactMap = <String, ArchiveFile>{};
@@ -63,10 +60,7 @@ class EpubBookParser {
     ArchiveFile? lookup(String path) {
       final norm = EpubArchiveUtils.normalizeZipPath(path);
       final decoded = EpubArchiveUtils.safeUriDecode(norm);
-      return exactMap[norm] ??
-          exactMap[decoded] ??
-          lowerMap[norm.toLowerCase()] ??
-          lowerMap[decoded.toLowerCase()];
+      return exactMap[norm] ?? exactMap[decoded] ?? lowerMap[norm.toLowerCase()] ?? lowerMap[decoded.toLowerCase()];
     }
 
     final opfPath = _findOpfPath(exactMap, lookup, budget);
@@ -75,9 +69,7 @@ class EpubBookParser {
       throw const FormatException('无法定位 EPUB 的 OPF 核心描述文件');
     }
 
-    final opfDoc = XmlDocument.parse(
-      CharsetAndTxtParser.decodeTextBytes(budget.readFileBytes(opfFile)),
-    );
+    final opfDoc = XmlDocument.parse(CharsetAndTxtParser.decodeTextBytes(budget.readFileBytes(opfFile)));
     final opfDir = EpubArchiveUtils.dirname(opfPath);
     final fallbackMeta = CharsetAndTxtParser.inferMetaFromFileName(fileName);
     final metaEl = _elementsByLocal(opfDoc, 'metadata').firstOrNull;
@@ -86,8 +78,7 @@ class EpubBookParser {
     final rawDesc = (_firstText(metaEl, 'description') ?? '')
         .replaceAll(_scriptStyleRe, '')
         .replaceAll(RegExp(r'<[^>]+>'), ' ');
-    final decodedDesc = RuleEvaluator.decodeHtmlEntities(rawDesc);
-    final intro = BookMetadataSanitizer.cleanSeoIntro(decodedDesc);
+    final intro = BookMetadataSanitizer.cleanSeoIntro(RuleEvaluator.decodeHtmlEntities(rawDesc));
 
     final spineEl = _elementsByLocal(opfDoc, 'spine').firstOrNull;
     final spineTocId = spineEl?.getAttribute('toc')?.trim() ?? '';
@@ -100,13 +91,11 @@ class EpubBookParser {
 
     for (final el in _elementsByLocal(opfDoc, 'item')) {
       final id = el.getAttribute('id')?.trim() ?? '';
-      final rawHref = el.getAttribute('href')?.trim() ?? '';
-      final cleanHref = EpubArchiveUtils.stripHrefFragmentAndQuery(rawHref);
+      final cleanHref = EpubArchiveUtils.stripHrefFragmentAndQuery(el.getAttribute('href')?.trim() ?? '');
       if (id.isEmpty || cleanHref.isEmpty) continue;
       final mediaType = (el.getAttribute('media-type') ?? '').trim().toLowerCase();
       final props = (el.getAttribute('properties') ?? '').trim().toLowerCase();
-      final resolved = EpubArchiveUtils.resolveRelative(opfDir, cleanHref);
-      final entry = _ManifestItem(id, resolved, mediaType, props);
+      final entry = _ManifestItem(id, EpubArchiveUtils.resolveRelative(opfDir, cleanHref), mediaType, props);
       manifest[id] = entry;
 
       final tokens = props.split(RegExp(r'\s+'));
@@ -116,14 +105,11 @@ class EpubBookParser {
         coverItem = entry;
       } else if (coverItem == null &&
           mediaType.startsWith('image/') &&
-          (id.toLowerCase().contains('cover') ||
-              cleanHref.toLowerCase().contains('cover'))) {
+          (id.toLowerCase().contains('cover') || cleanHref.toLowerCase().contains('cover'))) {
         coverItem = entry;
       }
       if (tokens.contains('nav')) navItem = entry;
-      if (id == spineTocId ||
-          mediaType == 'application/x-dtbncx+xml' ||
-          cleanHref.toLowerCase().endsWith('.ncx')) {
+      if (id == spineTocId || mediaType == 'application/x-dtbncx+xml' || cleanHref.toLowerCase().endsWith('.ncx')) {
         ncxItem ??= entry;
       }
     }
@@ -133,8 +119,13 @@ class EpubBookParser {
     final chapters = _extractSpineChapters(spineEl, manifest, tocTitles, lookup, budget);
 
     return LocalParsedBook(
-      title: title, author: author, intro: intro, format: 'epub',
-      chapters: chapters, coverBytes: cover.bytes, coverExt: cover.ext,
+      title: title,
+      author: author,
+      intro: intro,
+      format: 'epub',
+      chapters: chapters,
+      coverBytes: cover.bytes,
+      coverExt: cover.ext,
     );
   }
 
@@ -149,29 +140,31 @@ class EpubBookParser {
   }
 
   static Map<String, String> _parseTocTitles(
-    _ManifestItem? ncxItem, _ManifestItem? navItem,
-    ArchiveFile? Function(String) lookup, EpubByteBudget budget,
+    _ManifestItem? ncxItem,
+    _ManifestItem? navItem,
+    ArchiveFile? Function(String) lookup,
+    EpubByteBudget budget,
   ) {
     final tocTitles = <String, String>{};
     if (ncxItem != null) {
       final f = lookup(ncxItem.resolvedPath);
       if (f != null) {
-        _parseNcx(CharsetAndTxtParser.decodeTextBytes(budget.readFileBytes(f)),
-            EpubArchiveUtils.dirname(ncxItem.resolvedPath), tocTitles);
+        _parseNcx(CharsetAndTxtParser.decodeTextBytes(budget.readFileBytes(f)), EpubArchiveUtils.dirname(ncxItem.resolvedPath), tocTitles);
       }
     }
     if (navItem != null) {
       final f = lookup(navItem.resolvedPath);
       if (f != null) {
-        _parseNav(CharsetAndTxtParser.decodeTextBytes(budget.readFileBytes(f)),
-            EpubArchiveUtils.dirname(navItem.resolvedPath), tocTitles);
+        _parseNav(CharsetAndTxtParser.decodeTextBytes(budget.readFileBytes(f)), EpubArchiveUtils.dirname(navItem.resolvedPath), tocTitles);
       }
     }
     return tocTitles;
   }
 
   static ({List<int>? bytes, String ext}) _extractCover(
-    _ManifestItem? coverItem, ArchiveFile? Function(String) lookup, EpubByteBudget budget,
+    _ManifestItem? coverItem,
+    ArchiveFile? Function(String) lookup,
+    EpubByteBudget budget,
   ) {
     if (coverItem == null) return (bytes: null, ext: '.jpg');
     final file = lookup(coverItem.resolvedPath);
@@ -182,29 +175,38 @@ class EpubBookParser {
   }
 
   static List<LocalParsedChapter> _extractSpineChapters(
-    XmlElement? spineEl, Map<String, _ManifestItem> manifest,
-    Map<String, String> tocTitles, ArchiveFile? Function(String) lookup, EpubByteBudget budget,
+    XmlElement? spineEl,
+    Map<String, _ManifestItem> manifest,
+    Map<String, String> tocTitles,
+    ArchiveFile? Function(String) lookup,
+    EpubByteBudget budget,
   ) {
     if (spineEl == null) return const [];
     final chapters = <LocalParsedChapter>[];
+    final illustrationCtx = EpubIllustrationContext();
     for (final ref in _elementsByLocal(spineEl, 'itemref')) {
       final item = manifest[ref.getAttribute('idref')?.trim() ?? ''];
       if (item == null || !_isHtmlItem(item)) continue;
       final file = lookup(item.resolvedPath);
       if (file == null) continue;
 
-      final xhtml = CharsetAndTxtParser.decodeTextBytes(budget.readFileBytes(file));
-      final doc = html_parser.parse(xhtml);
-      for (final junk in doc.querySelectorAll('script, style, noscript')) {
-        junk.remove();
-      }
-      final heading = doc.querySelector('h1, h2, h3, title')?.text.trim() ?? '';
-      final title = _pickTitle(tocTitles[item.resolvedPath], heading, chapters.length + 1);
-      final paragraphs = _pipeline.processHtmlToParagraphs(doc.body?.innerHtml ?? xhtml, chapterTitle: title);
-      if (paragraphs.isEmpty) continue;
-      final serialized = _pipeline.serializeParagraphs(paragraphs);
+      final extracted = EpubIllustrationExtractor.extractChapter(
+        rawXhtml: CharsetAndTxtParser.decodeTextBytes(budget.readFileBytes(file)),
+        chapterDir: EpubArchiveUtils.dirname(item.resolvedPath),
+        lookup: lookup,
+        budget: budget,
+        context: illustrationCtx,
+        pipeline: _pipeline,
+        resolveTitle: (heading) => _pickTitle(tocTitles[item.resolvedPath], heading, chapters.length + 1),
+      );
+      if (extracted.paragraphs.isEmpty) continue;
+      final serialized = _pipeline.serializeParagraphs(extracted.paragraphs);
       chapters.add(LocalParsedChapter(
-        index: chapters.length, title: title, serializedContent: serialized, rawLength: serialized.length,
+        index: chapters.length,
+        title: extracted.titleHeading,
+        serializedContent: serialized,
+        rawLength: serialized.length,
+        assets: extracted.assets,
       ));
     }
     return chapters;
@@ -217,9 +219,7 @@ class EpubBookParser {
   ) {
     final container = lookup('META-INF/container.xml');
     if (container != null) {
-      final doc = XmlDocument.parse(
-        CharsetAndTxtParser.decodeTextBytes(budget.readFileBytes(container)),
-      );
+      final doc = XmlDocument.parse(CharsetAndTxtParser.decodeTextBytes(budget.readFileBytes(container)));
       for (final rf in _elementsByLocal(doc, 'rootfile')) {
         final full = rf.getAttribute('full-path')?.trim() ?? '';
         if (full.isNotEmpty) return EpubArchiveUtils.normalizeZipPath(full);
@@ -231,31 +231,19 @@ class EpubBookParser {
     throw const FormatException('无效 EPUB 文件：未找到 container.xml 或 .opf');
   }
 
-  static void _parseNcx(
-    String xmlText,
-    String baseDir,
-    Map<String, String> out,
-  ) {
+  static void _parseNcx(String xmlText, String baseDir, Map<String, String> out) {
     try {
       final doc = XmlDocument.parse(xmlText);
       for (final pt in _elementsByLocal(doc, 'navPoint')) {
-        final label =
-            _elementsByLocal(pt, 'text').firstOrNull?.innerText.trim() ?? '';
-        final src =
-            _elementsByLocal(pt, 'content').firstOrNull?.getAttribute('src')?.trim() ??
-                '';
+        final label = _elementsByLocal(pt, 'text').firstOrNull?.innerText.trim() ?? '';
+        final src = _elementsByLocal(pt, 'content').firstOrNull?.getAttribute('src')?.trim() ?? '';
         final key = EpubArchiveUtils.resolveRelative(baseDir, src);
-        if (label.isEmpty || key.isEmpty) continue;
-        out.putIfAbsent(key, () => label);
+        if (label.isNotEmpty && key.isNotEmpty) out.putIfAbsent(key, () => label);
       }
     } catch (_) {}
   }
 
-  static void _parseNav(
-    String htmlText,
-    String baseDir,
-    Map<String, String> out,
-  ) {
+  static void _parseNav(String htmlText, String baseDir, Map<String, String> out) {
     try {
       final doc = html_parser.parse(htmlText);
       final navs = doc.querySelectorAll('nav');
@@ -266,12 +254,9 @@ class EpubBookParser {
           navs.firstOrNull;
       if (tocNav == null) return;
       for (final a in tocNav.querySelectorAll('a[href]')) {
-        final key =
-            EpubArchiveUtils.resolveRelative(baseDir, a.attributes['href'] ?? '');
+        final key = EpubArchiveUtils.resolveRelative(baseDir, a.attributes['href'] ?? '');
         final label = a.text.replaceAll(RegExp(r'\s+'), ' ').trim();
-        if (key.isNotEmpty && label.isNotEmpty) {
-          out.putIfAbsent(key, () => label);
-        }
+        if (key.isNotEmpty && label.isNotEmpty) out.putIfAbsent(key, () => label);
       }
     } catch (_) {}
   }
@@ -284,13 +269,9 @@ class EpubBookParser {
   }
 
   static bool _isHtmlItem(_ManifestItem item) {
-    if (item.mediaType.contains('html') || item.mediaType.contains('xhtml')) {
-      return true;
-    }
+    if (item.mediaType.contains('html') || item.mediaType.contains('xhtml')) return true;
     final lower = item.resolvedPath.toLowerCase();
-    return lower.endsWith('.xhtml') ||
-        lower.endsWith('.html') ||
-        lower.endsWith('.htm');
+    return lower.endsWith('.xhtml') || lower.endsWith('.html') || lower.endsWith('.htm');
   }
 
   static String _inferImageExt(String mediaType, String path) {
@@ -302,9 +283,7 @@ class EpubBookParser {
   }
 
   static Iterable<XmlElement> _elementsByLocal(XmlNode root, String local) =>
-      root.descendants
-          .whereType<XmlElement>()
-          .where((e) => e.name.local == local);
+      root.descendants.whereType<XmlElement>().where((e) => e.name.local == local);
 
   static String? _firstText(XmlNode? root, String local) {
     if (root == null) return null;
