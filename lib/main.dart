@@ -51,6 +51,7 @@ class YueweiApp extends ConsumerStatefulWidget {
 class _YueweiAppState extends ConsumerState<YueweiApp> {
   Timer? _autoUpdateTimer;
   CancelToken? _autoUpdateCancelToken;
+  bool _showingUpdateDialog = false;
   ShelfAutoUpdateScheduler? _shelfScheduler;
   WebdavAutoSyncScheduler? _webdavScheduler;
 
@@ -97,7 +98,7 @@ class _YueweiAppState extends ConsumerState<YueweiApp> {
   }
 
   Future<void> _runSilentAutoUpdateCheck() async {
-    if (!mounted) return;
+    if (!mounted || _showingUpdateDialog) return;
     final token = CancelToken();
     _autoUpdateCancelToken = token;
     try {
@@ -110,16 +111,25 @@ class _YueweiAppState extends ConsumerState<YueweiApp> {
       if (navContext == null || !navContext.mounted) return;
 
       final service = ref.read(appUpdateServiceProvider);
-      await showAppUpdateDialog(
-        navContext,
-        release: result.release!,
-        currentVersion: result.currentVersion,
-        service: service,
-        supportsInAppApkInstall: service.supportsInAppApkInstall,
-        onIgnored: () => controller.ignoreRelease(result.release!),
-      );
+      _showingUpdateDialog = true;
+      try {
+        await showAppUpdateDialog(
+          navContext,
+          release: result.release!,
+          currentVersion: result.currentVersion,
+          service: service,
+          supportsInAppApkInstall: service.supportsInAppApkInstall,
+          onIgnored: () => controller.ignoreRelease(result.release!),
+        );
+      } finally {
+        _showingUpdateDialog = false;
+      }
     } catch (error) {
       debugPrint('启动静默检查更新忽略异常: $error');
+    } finally {
+      if (identical(_autoUpdateCancelToken, token)) {
+        _autoUpdateCancelToken = null;
+      }
     }
   }
 

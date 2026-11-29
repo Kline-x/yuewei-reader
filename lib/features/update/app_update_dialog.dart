@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../design_system/feedback/app_feedback.dart';
 import '../../design_system/tokens/soft_metrics.dart';
 import '../../design_system/tokens/soft_tokens.dart';
@@ -50,113 +51,234 @@ class AppUpdateDialog extends StatefulWidget {
 }
 
 class _AppUpdateDialogState extends State<AppUpdateDialog> {
-  CancelToken? _cancelToken;
-  bool _downloading = false;
-  int _receivedBytes = 0;
-  int _totalBytes = -1;
-  ApkInstallOutcome? _lastOutcome;
+  ProviderContainer? _container;
+  ProviderSubscription<AppUpdateBadgeState>? _sub;
+  AppUpdateBadgeState? _ctrlState;
 
-  bool get _canInAppInstall =>
-      widget.supportsInAppApkInstall && widget.release.hasApkAsset;
+  CancelToken? _localCancelToken;
+  bool _localDownloading = false;
+  int _localReceived = 0;
+  int _localTotal = -1;
+  double _localSpeed = 0.0;
+  String _localSource = '';
+  ApkInstallOutcome? _localOutcome;
+
+  ApkInstallOutcome? _handledOutcome;
+  bool _popped = false;
+  bool _movedToBackground = false;
+  bool _suppressNextCancelToast = false;
+  bool _cancelToastShownInListener = false;
+
+  bool get _hasScope => _container != null;
+  bool get _canInstall => widget.supportsInAppApkInstall && widget.release.hasApkAsset;
+
+  ({bool downloading, bool isReady, int received, int total, double speed, String source, ApkInstallOutcome? outcome})
+      _snapshot() {
+    final st = _ctrlState;
+    if (_container != null && st != null) {
+      final dlRel = st.downloadingRelease;
+      final dlThis = st.downloading && (dlRel == null || dlRel.version == widget.release.version);
+      final ready = !dlThis && st.readyApkVersion == widget.release.version && (st.readyApkPath?.isNotEmpty ?? false);
+      final rel = dlRel ?? st.availableRelease;
+      final outcome = (rel != null && rel.version != widget.release.version && !ready) ? null : st.lastOutcome;
+      return (
+        downloading: dlThis,
+        isReady: ready,
+        received: dlThis ? st.receivedBytes : 0,
+        total: dlThis ? st.totalBytes : -1,
+        speed: dlThis ? st.bytesPerSecond : 0.0,
+        source: dlThis ? st.sourceLabel : '',
+        outcome: outcome,
+      );
+    }
+    return (
+      downloading: _localDownloading,
+      isReady: false,
+      received: _localReceived,
+      total: _localTotal,
+      speed: _localSpeed,
+      source: _localSource,
+      outcome: _localOutcome,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    ProviderContainer? container;
+    try {
+      container = ProviderScope.containerOf(context, listen: false);
+    } catch (_) {
+      container = null;
+    }
+    if (identical(container, _container)) return;
+    _sub?.close();
+    _sub = null;
+    _container = container;
+    if (container != null) {
+      _ctrlState = container.read(appUpdateControllerProvider);
+      _sub = container.listen<AppUpdateBadgeState>(appUpdateControllerProvider, _onControllerChanged);
+    } else {
+      _ctrlState = null;
+    }
+  }
 
   @override
   void dispose() {
-    _cancelToken?.cancel('dialog_disposed');
+    _sub?.close();
+    _sub = null;
+    // 无 ProviderScope 隔离单测模式下才销毁局部请求；有全局控制器时后台任务绝不随关窗中断
+    if (!_hasScope) _localCancelToken?.cancel('dialog_disposed');
     super.dispose();
   }
 
-  Future<void> _startInAppUpdate() async {
-    if (_downloading) return;
+  void _popDialog() {
+    if (_popped || !mounted) return;
+    _popped = true;
+    Navigator.of(context).pop();
+  }
 
-    // 若上次仅因缺少未知来源安装权限暂停且本地包存在，直接续接安装无需重下
-    final cachedPath = _lastOutcome?.apkFilePath;
-    if (_lastOutcome?.status == ApkInstallStatus.needInstallPermission &&
-        cachedPath != null &&
-        cachedPath.isNotEmpty) {
-      setState(() => _downloading = true);
-      final retryOutcome = await widget.service.retryInstallLocalApk(
-        filePath: cachedPath,
-        expectedSha256: _lastOutcome?.expectedSha256,
+  void _onControllerChanged(AppUpdateBadgeState? prev, AppUpdateBadgeState next) {
+    if (!mounted) return;
+    setState(() => _ctrlState = next);
+    final wasDl = prev != null &&
+        prev.downloading &&
+        (prev.downloadingRelease == null || prev.downloadingRelease!.version == widget.release.version);
+    if (wasDl && !next.downloading && next.lastOutcome != null) _consumeOutcome(next.lastOutcome!);
+  }
+
+  void _consumeOutcome(ApkInstallOutcome outcome, {bool requireStartedCode = true}) {
+    if (!mounted || identical(outcome, _handledOutcome)) return;
+    _handledOutcome = outcome;
+    if (outcome.status == ApkInstallStatus.started && (!requireStartedCode || outcome.statusCode == 'STARTED')) {
+      AppFeedback.showToast(context, outcome.message);
+      _popDialog();
+      return;
+    }
+    if (outcome.status == ApkInstallStatus.cancelled) {
+      if (_suppressNextCancelToast) {
+        _suppressNextCancelToast = false;
+        return;
+      }
+      _cancelToastShownInListener = true;
+      AppFeedback.showToast(context, '已取消下载');
+    }
+  }
+
+  Future<void> _startInAppUpdate(bool isDownloading, bool isReady) async {
+    if (isDownloading) return;
+    final container = _container;
+    if (container != null) {
+      _handledOutcome = null;
+      _suppressNextCancelToast = false;
+      final ctrl = container.read(appUpdateControllerProvider.notifier);
+      final outcome = isReady
+          ? await ctrl.installReadyApk(widget.release)
+          : await ctrl.startBackgroundDownload(widget.release, installWhenReady: true);
+      if (mounted) _consumeOutcome(outcome);
+      return;
+    }
+    await _startLocalUpdate();
+  }
+
+  Future<void> _startLocalUpdate() async {
+    final cachedPath = _localOutcome?.apkFilePath;
+    if (_localOutcome?.status == ApkInstallStatus.needInstallPermission && (cachedPath?.isNotEmpty ?? false)) {
+      setState(() => _localDownloading = true);
+      final retry = await widget.service.retryInstallLocalApk(
+        filePath: cachedPath!,
+        expectedSha256: _localOutcome?.expectedSha256,
       );
       if (!mounted) return;
-      _handleOutcome(retryOutcome);
+      setState(() { _localDownloading = false; _localOutcome = retry; });
+      _consumeOutcome(retry, requireStartedCode: false);
       return;
     }
 
     final token = CancelToken();
     setState(() {
-      _cancelToken = token;
-      _downloading = true;
-      _receivedBytes = 0;
-      _totalBytes = widget.release.apkSizeBytes ?? -1;
-      _lastOutcome = null;
+      _localCancelToken = token;
+      _localDownloading = true;
+      _localReceived = 0;
+      _localTotal = widget.release.apkSizeBytes ?? -1;
+      _localSpeed = 0.0;
+      _localSource = '正在优选加速节点…';
+      _localOutcome = null;
     });
 
     final outcome = await widget.service.downloadAndInstallApk(
       widget.release,
       cancelToken: token,
-      onProgress: (received, total) {
-        if (!mounted) return;
-        setState(() {
-          _receivedBytes = received;
-          _totalBytes = total;
-        });
+      onSpeedProgress: (r, t, s, label) {
+        if (mounted) setState(() { _localReceived = r; _localTotal = t; _localSpeed = s; _localSource = label; });
       },
     );
     if (!mounted) return;
-    _cancelToken = null;
-    _handleOutcome(outcome);
+    _localCancelToken = null;
+    setState(() { _localDownloading = false; _localOutcome = outcome; });
+    _consumeOutcome(outcome, requireStartedCode: false);
   }
 
-  void _handleOutcome(ApkInstallOutcome outcome) {
-    setState(() {
-      _downloading = false;
-      _lastOutcome = outcome;
-    });
-    if (outcome.status == ApkInstallStatus.started) {
-      AppFeedback.showToast(context, outcome.message);
-      Navigator.of(context).pop();
-    } else if (outcome.status == ApkInstallStatus.cancelled) {
-      AppFeedback.showToast(context, '已取消下载');
+  void _moveToBackground() {
+    _movedToBackground = true;
+    AppFeedback.showToast(context, '已转入后台高速下载，完成后提示安装');
+    _popDialog();
+  }
+
+  void _cancelDownload() {
+    final container = _container;
+    if (container != null) {
+      _cancelToastShownInListener = false;
+      container.read(appUpdateControllerProvider.notifier).cancelBackgroundDownload();
+      if (!_cancelToastShownInListener && mounted) {
+        _suppressNextCancelToast = true;
+        AppFeedback.showToast(context, '已取消下载');
+      }
+      return;
     }
+    _localCancelToken?.cancel('user_cancelled');
   }
 
   Future<void> _openInBrowser() async {
     final ok = await widget.service.openReleasePage(widget.release);
     if (!mounted) return;
     if (!ok) {
-      AppFeedback.showToast(
-        context,
-        '无法拉起系统浏览器，请手动访问 GitHub Release',
-        isError: true,
-      );
+      AppFeedback.showToast(context, '无法拉起系统浏览器，请手动访问 GitHub Release', isError: true);
     } else {
-      Navigator.of(context).pop();
+      _popDialog();
     }
   }
 
   Future<void> _ignoreThisVersion() async {
-    await widget.service.ignoreVersion(widget.release.version);
-    widget.onIgnored?.call();
+    if (_container != null && widget.onIgnored == null) {
+      await _container!.read(appUpdateControllerProvider.notifier).ignoreRelease(widget.release);
+    } else {
+      await widget.service.ignoreVersion(widget.release.version);
+      widget.onIgnored?.call();
+    }
     if (!mounted) return;
     AppFeedback.showToast(context, '已忽略 v${widget.release.version}');
-    Navigator.of(context).pop();
+    _popDialog();
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = SoftTokens.of(context);
     final release = widget.release;
-    final notes = release.releaseNotes.isEmpty
-        ? '包含核心稳定性加固、双端体验优化与细节修复。'
-        : release.releaseNotes;
-    final showBanner = !_downloading &&
-        _lastOutcome != null &&
-        _lastOutcome!.status != ApkInstallStatus.cancelled &&
-        _lastOutcome!.status != ApkInstallStatus.started;
+    final snap = _snapshot();
+    final showBanner = !snap.downloading &&
+        snap.outcome != null &&
+        snap.outcome!.status != ApkInstallStatus.cancelled &&
+        snap.outcome!.status != ApkInstallStatus.started;
 
     return PopScope(
-      canPop: !_downloading,
+      canPop: _hasScope || !snap.downloading,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && _hasScope && snap.downloading && !_movedToBackground) {
+          _movedToBackground = true;
+          AppFeedback.showToast(context, '已转入后台高速下载，完成后提示安装');
+        }
+      },
       child: Dialog(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -169,13 +291,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
               color: tokens.card,
               borderRadius: BorderRadius.circular(SoftRadius.card),
               border: Border.all(color: tokens.borderSubtle, width: 0.9),
-              boxShadow: [
-                BoxShadow(
-                  color: tokens.shadowColor,
-                  blurRadius: 28.0,
-                  offset: const Offset(0, 12),
-                ),
-              ],
+              boxShadow: [BoxShadow(color: tokens.shadowColor, blurRadius: 28.0, offset: const Offset(0, 12))],
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -183,49 +299,29 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
               children: [
                 UpdateDialogHeader(release: release),
                 const SizedBox(height: SoftSpacing.md),
-                UpdateVersionPillsRow(
-                  currentVersion: widget.currentVersion,
-                  release: release,
-                ),
+                UpdateVersionPillsRow(currentVersion: widget.currentVersion, release: release),
                 const SizedBox(height: SoftSpacing.md),
-                Container(
-                  width: double.infinity,
-                  constraints: const BoxConstraints(maxHeight: 170.0),
-                  padding: const EdgeInsets.all(SoftSpacing.md),
-                  decoration: BoxDecoration(
-                    color: tokens.surface,
-                    borderRadius: BorderRadius.circular(SoftRadius.subCard),
-                    border: Border.all(color: tokens.borderSubtle, width: 0.7),
-                  ),
-                  child: SingleChildScrollView(
-                    child: Text(
-                      notes,
-                      style: SoftTypography.body
-                          .copyWith(color: tokens.textSecondary),
-                    ),
-                  ),
-                ),
-                if (_downloading) ...[
+                UpdateReleaseNotesBox(releaseNotes: release.releaseNotes),
+                if (snap.downloading) ...[
                   const SizedBox(height: SoftSpacing.md),
-                  UpdateDownloadProgressBar(
-                    receivedBytes: _receivedBytes,
-                    totalBytes: _totalBytes,
-                  ),
-                ],
-                if (showBanner) ...[
+                  UpdateDownloadProgressBar(receivedBytes: snap.received, totalBytes: snap.total, bytesPerSecond: snap.speed, sourceLabel: snap.source),
+                ] else if (snap.isReady) ...[
                   const SizedBox(height: SoftSpacing.md),
-                  UpdateStatusBanner(outcome: _lastOutcome!),
+                  const UpdateReadyBanner(),
                 ],
+                if (showBanner) ...[const SizedBox(height: SoftSpacing.md), UpdateStatusBanner(outcome: snap.outcome!)],
                 const SizedBox(height: SoftSpacing.lg),
                 UpdateDialogActions(
-                  downloading: _downloading,
-                  canInAppInstall: _canInAppInstall,
-                  lastOutcome: _lastOutcome,
-                  onStartInAppUpdate: _startInAppUpdate,
-                  onCancelDownload: () => _cancelToken?.cancel('user_cancelled'),
+                  downloading: snap.downloading,
+                  canInAppInstall: _canInstall,
+                  lastOutcome: snap.outcome,
+                  isReady: snap.isReady,
+                  onStartInAppUpdate: () => _startInAppUpdate(snap.downloading, snap.isReady),
+                  onBackgroundDownload: _hasScope ? _moveToBackground : null,
+                  onCancelDownload: _cancelDownload,
                   onOpenInBrowser: _openInBrowser,
                   onIgnoreVersion: _ignoreThisVersion,
-                  onLater: () => Navigator.of(context).pop(),
+                  onLater: _popDialog,
                 ),
               ],
             ),

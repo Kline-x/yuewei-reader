@@ -1,7 +1,7 @@
 name: yuewei_reader
 description: "阅微 — 现代静谧纸感追更阅读器（Modern Soft UI v4 · Flutter + Drift）"
 publish_to: 'none'
-version: 1.3.0+5
+version: 1.3.1+6
 
 environment:
   sdk: ^3.13.3
@@ -25,6 +25,7 @@ dependencies:
   json_path: ^0.7.6
   cached_network_image: ^3.4.1
   characters: ^1.3.0
+  crypto: ^3.0.6
   path_provider: ^2.1.5
   path: ^1.9.0
   intl: ^0.19.0

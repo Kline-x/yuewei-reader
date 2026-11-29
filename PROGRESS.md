@@ -16,6 +16,7 @@
 | **M6** | `v1.1.0` | 已完成 | 全局后台听书胶囊、双端系统媒控、轻量自定义字体与自适应双页排版 | `101/101` 测试 · `0` analyze issues · `145` 文件最大 `349` 行 · K60 两轮零缺陷 |
 | **M7** | `v1.2.0` | 已完成 | 划线批注与 Markdown 导出、书架分组/多选、心流统计、冷启动节流追更 | `135/135` 测试 · `0` analyze issues · `180` 文件最大 `348` 行 · K60 两轮零缺陷 |
 | **M8** | `v1.3.0` | 已完成 | 精美书摘图、跨书笔记 `/notes`、简繁与正文净化、EPUB 插图、TXT 自选分章与自定义封面、WebDAV 自动同步 | `176/176` 测试 · `0` analyze issues · `214` 文件最大 `348` 行 · K60 两轮零缺陷 |
+| **v1.3.1** | `1.3.1+6` | 已完成 | 在线更新多节点分片加速与 Wi-Fi 后台静默更新 | `186/186` 测试 · `0` analyze issues · `222` 文件最大 `348` 行 · K60 真机 E2E 零缺陷 |
 
 ---
 
@@ -138,3 +139,20 @@
   - 单元测试：`flutter test` **176/176**（`38` 个测试文件）全绿通过。
   - 正式签名 Android 产物：`app-release.apk`（`arm64-v8a`，`1.3.0+5`）体积 **30,142,423 字节**（30.1 MB），SHA-256：`9f488d458e5187eea66b0519d3630035356e7740f501d3983bc8ed139011e997`，`apksigner` 证书指纹：`4d5632e3d50e16383185ff0555723321fa643aa25e6d5da60c44e68b98c92eea`。
   - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：两轮覆盖升级实测闭环零缺陷。首轮从 `v1.2.0 (4)` 直接覆盖升级（冷启 **886ms**），全链路实测简繁零偏移、ReDoS 拦阻、仅本书净化非破坏性恢复、书摘图 4 模板 SAF 导出 PNG（`173,680 字节`）与系统分享、`/notes` 搜索/过滤/跨书导出 `.md` 与跳回定位、EPUB 单页/横屏双页整图推页/连续滚动/全屏缩放赏图/TTS 跳图、TXT 自定义分章/重分章与全站换肤封面，排查记录 1 项 P1（TXT 重分章批注偏移未随全文重算）与 3 项 P2 体验样式问题；二轮升版 `1.3.0+5` 原位覆盖（冷启 **696ms**）专项复验 4 项统一修复全部达标（TXT 6 章合并 1 节再切回 6 章往返高亮「袅袅」与书签进度 100% 精准无偏移、WebDAV 提示条浅底对比度锐利单行与子开关灰显禁用、`TxtSplitRuleSheet` `ChoiceChip` 勾选色与高亮边框修复、`/notes` 撤销条取消虚假悬空净空），设置页展示 `v1.3.0 (5)`，`logcat` 全程零应用异常崩溃、零 Overflow 与零 `SetInheritedOpacity`。
+
+### v1.3.1 迭代 — 在线更新多节点分片加速与 Wi-Fi 后台静默更新 (1.3.1+6 / v1.3.1)
+- **核心交付**：
+  - **双通道免 API 限流版本竞速与 Web DOM 直连修复**：
+    - `UpdateReleaseResolver` 并发竞速 GitHub 官方 API 与免限流 Web `releases/latest` 302 + `expanded_assets` + `<tag>` 页；修复 `_fetchHtmlWithFallback` 前置 404 代理拖慢及 `parseExpandedAssetsHtml` 未能向上穿透 `li > div > span > a` 结构的问题（向上最多查找 4 层定位最近 `li` 容器并匹配 `clipboard-copy [value^="sha256:"]` 内嵌摘要与右侧体积）。
+    - 实网基准（`v1.3.0`）：双通道竞速 **`779 ms`**，纯 Web 直连 **`1,414 ms`**，较此前 ~9.1s 提速约 **6~11 倍**。
+  - **多节点延迟竞速 + 6 线程 HTTP Range 分片并发下载**：
+    - 新增 `UpdateMirrorProber`（并发 `Range: bytes=0-0` 测速 `主站加速`/`香港节点`/`CDN 节点`/`EdgeOne`/`官方直连` 5 节点并按延迟动态排序）与 `ChunkedApkDownloader`（`>= 512KB` 包体自动开启 **6 线程** Range 并发分片下载、单分片异常跨节点自动切线重拉、100ms 滑动窗口速率平滑及零残留取消清理）。
+    - 实网基准（`v1.3.0` `30,142,423` 字节 APK）：6 线程分片下载耗时 **`7,754 ms`**，峰值速率 **`11.02 MB/s`**（`主站加速 · 6线程`）。
+  - **Wi-Fi 后台静默更新调度、本地 SHA-256 秒复用与 UI 抽离**：
+    - 显式声明 `crypto: ^3.0.6` 依赖，新增 `AppUpdateCacheHelper` 与 `AppUpdateService.findCachedVerifiedApk` / `downloadAndInstallApk(..., installAfterDownload:)`：支持流式 `crypto.sha256` 校验（以真实 SHA-256 兼容 Web 约数 MB 近似体积差异，篡改立即删包返回 `HASH_MISMATCH`）与 `DOWNLOADED_READY` / `CACHED_READY` 秒复用（实网复检耗时 **`1,845 ms`** 命中复用）。
+    - 新增 `AppUpdateBackgroundManager` 并在 `AppUpdateController` 与 `YueweiApp` 接入全局后台单任务锁、**Wi-Fi 自动后台更新**偏好开关（`update_wifi_auto_download`，默认开启）及离线缓存识别；新增设置页独立卡片 `SettingsAppUpdateCard` 与 `AppUpdateDialog`「后台下载」切后台不断连 / 就绪秒装交互。
+- **实测门禁与真机验收指标**：
+  - 代码体积门禁：`lib/` 与 `test/` 共 **222 个**非生成 `.dart` 文件，**100% 严格 `<= 350` 行**（单文件最大 **348 行**，累计 **54,422 行**）。
+  - 静态分析：`flutter analyze` **0 issues**。
+  - 单元测试：`flutter test` **186/186**（`40` 个测试文件，含新增 `app_update_acceleration_test.dart` 与 `app_update_background_test.dart`）全绿通过。
+  - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：Release APK（`78.2 MB`）安装与冷启零崩溃；实测设置页 `SettingsAppUpdateCard` 渲染与对齐正常、「Wi-Fi 自动后台更新」开关持久化（关闭 -> `force-stop` 重启复核仍为关闭 -> 恢复开启）、点击「检查应用更新」约 `1.6s` 弹出「已是最新版本 (v1.3.0)」，并扩大排查「立即检查追更」及书架阅读往返全链路，`adb logcat -d -s flutter AndroidRuntime` 全程零异常崩溃。

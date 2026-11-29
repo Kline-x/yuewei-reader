@@ -14,7 +14,7 @@
 | **历史隔离说明** | `/Users/yang/Documents/code/vibCoding/novel_reader_flutter` 为历史独立仓库，**严禁在本项目任务中修改或写入** |
 | **Flutter 版本** | `3.47.4` (`stable` channel) |
 | **Dart SDK 约束** | `^3.13.3` |
-| **应用版本** | `1.3.0+5` (`pubspec.yaml`) |
+| **应用版本** | `1.3.1+6` (`pubspec.yaml`) |
 | **Android 标识** | `applicationId = "com.kline.yuewei"`、`namespace = "com.kline.yuewei_reader"`、`JavaVersion.VERSION_17` |
 | **iOS 标识** | `CFBundleDisplayName = "阅微"`、`IPHONEOS_DEPLOYMENT_TARGET = 15.0` |
 
@@ -22,7 +22,7 @@
 - **状态管理与路由**：`flutter_riverpod ^2.6.1`、`go_router ^14.6.2`
 - **本地持久化**：`drift ^2.22.1`、`drift_flutter ^0.2.3`、`sqlite3_flutter_libs ^0.5.28`、`shared_preferences ^2.3.3`、`path_provider ^2.1.5`
 - **网络与规则解析**：`dio ^5.7.0`、`fast_gbk ^1.0.0`、`html ^0.15.5`、`xpath_selector ^3.0.2`、`xpath_selector_html_parser ^3.0.1`、`json_path ^0.7.6`
-- **文件解析与辅助**：`archive ^3.6.1`、`xml ^6.5.0`、`cached_network_image ^3.4.1`、`characters ^1.3.0`、`intl ^0.19.0`、`lpinyin ^2.0.3`
+- **文件解析与辅助**：`archive ^3.6.1`、`xml ^6.5.0`、`crypto ^3.0.6`、`cached_network_image ^3.4.1`、`characters ^1.3.0`、`intl ^0.19.0`、`lpinyin ^2.0.3`
 
 ---
 
@@ -76,8 +76,8 @@ lib/
     ├── download/                              # 离线章节批量缓存管理器
     ├── tts/                                   # TtsController、后台跨章加载器、GlobalTtsMiniCapsule 与播控面板
     ├── sync/                                  # BackupSnapshotCodec v2 (兼容 v1 与规则/墓碑 LWW)、WebDAV 手动与自动同步调度器
-    ├── update/                                # GitHub Releases 在线更新检测、下载校验与弹窗
-    └── settings/                              # 外观主题、阅读器设置、自动追更设置卡、检查更新与关于信息
+    ├── update/                                # UpdateReleaseResolver (API + Web 直连双路竞速)、UpdateMirrorProber、ChunkedApkDownloader (6 线程 Range)、AppUpdateCacheHelper (SHA-256 秒复用)、AppUpdateBackgroundManager & AppUpdateController、更新弹窗
+    └── settings/                              # 外观主题、阅读器设置、自动追更设置卡、SettingsAppUpdateCard (Wi-Fi 自动后台更新与就绪秒装) 与关于信息
 
 android/app/src/main/
 ├── AndroidManifest.xml                        # 应用名 "阅微"、前台媒体服务/通知/安装权限与 FileProvider 声明
@@ -130,11 +130,14 @@ ios/Runner/
 # 全量静态分析
 flutter analyze
 
-# 全量单元测试（38 个测试文件，176 项测试，全仓 214 个非生成 Dart 文件 <= 350 行）
+# 全量单元测试（40 个测试文件，186 项测试，全仓 222 个非生成 Dart 文件 <= 350 行）
 flutter test
 
 # 单独运行关键门禁测试
 flutter test test/host_bridge_parity_test.dart
+flutter test test/app_update_test.dart
+flutter test test/app_update_acceleration_test.dart
+flutter test test/app_update_background_test.dart
 flutter test test/db_v5_and_sync_v2_test.dart
 flutter test test/db_v5_migration_test.dart
 flutter test test/source_switch_annotation_remap_test.dart

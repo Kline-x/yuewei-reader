@@ -17,6 +17,7 @@ class AppReleaseInfo {
     this.apkFileName,
     this.apkSizeBytes,
     this.sha256AssetUrl,
+    this.inlineSha256,
   });
 
   final String tagName;
@@ -29,6 +30,7 @@ class AppReleaseInfo {
   final String? apkFileName;
   final int? apkSizeBytes;
   final String? sha256AssetUrl;
+  final String? inlineSha256;
 
   bool get hasApkAsset =>
       apkDownloadUrl != null && apkDownloadUrl!.trim().isNotEmpty;

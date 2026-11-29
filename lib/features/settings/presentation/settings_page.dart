@@ -14,6 +14,7 @@ import '../../tts/tts_controller.dart';
 import '../../update/app_update_dialog.dart';
 import '../../update/app_update_models.dart';
 import '../../update/app_update_service.dart';
+import 'settings_app_update_card.dart';
 import 'settings_auto_update_card.dart';
 import 'settings_sections.dart';
 import 'settings_tiles.dart';
@@ -48,20 +49,54 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
-  Future<void> _handleCheckAppUpdate() async {
+  Future<void> _openUpdateDialog(
+    AppReleaseInfo release, {
+    required String currentVersion,
+  }) {
     final controller = ref.read(appUpdateControllerProvider.notifier);
+    final service = ref.read(appUpdateServiceProvider);
+    return showAppUpdateDialog(
+      context,
+      release: release,
+      currentVersion: currentVersion,
+      service: service,
+      supportsInAppApkInstall: service.supportsInAppApkInstall,
+      onIgnored: () => controller.ignoreRelease(release),
+    );
+  }
+
+  Future<void> _handleCheckAppUpdate() async {
+    final updateState = ref.read(appUpdateControllerProvider);
+    final controller = ref.read(appUpdateControllerProvider.notifier);
+    final service = ref.read(appUpdateServiceProvider);
+
+    final activeRelease =
+        updateState.downloadingRelease ?? updateState.availableRelease;
+    if (updateState.downloading && activeRelease != null) {
+      await _openUpdateDialog(activeRelease, currentVersion: service.currentVersion);
+      return;
+    }
+
+    final readyVer = updateState.readyApkVersion ?? '';
+    final readyPath = updateState.readyApkPath ?? '';
+    final isReady = readyVer.isNotEmpty &&
+        readyPath.isNotEmpty &&
+        (activeRelease == null || activeRelease.version == readyVer);
+    if (isReady && activeRelease != null) {
+      final outcome = await controller.installReadyApk(activeRelease);
+      if (!mounted) return;
+      if (outcome.status == ApkInstallStatus.started) {
+        AppFeedback.showToast(context, outcome.message);
+        return;
+      }
+      await _openUpdateDialog(activeRelease, currentVersion: service.currentVersion);
+      return;
+    }
+
     final result = await controller.checkManual();
     if (!mounted) return;
     if (result.hasUpdate && result.release != null) {
-      final service = ref.read(appUpdateServiceProvider);
-      await showAppUpdateDialog(
-        context,
-        release: result.release!,
-        currentVersion: result.currentVersion,
-        service: service,
-        supportsInAppApkInstall: service.supportsInAppApkInstall,
-        onIgnored: () => controller.ignoreRelease(result.release!),
-      );
+      await _openUpdateDialog(result.release!, currentVersion: result.currentVersion);
     } else if (result.status == AppUpdateCheckStatus.upToDate) {
       AppFeedback.showToast(
         context,
@@ -160,10 +195,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             const SettingsSectionHeader(title: '阅读沉浸控制'),
             const SizedBox(height: SoftSpacing.sm),
             SoftCard(
-              padding: const EdgeInsets.symmetric(
-                horizontal: SoftSpacing.lg,
-                vertical: SoftSpacing.xs,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: SoftSpacing.lg, vertical: SoftSpacing.xs),
               child: Column(
                 children: [
                   SettingsSwitchTile(
@@ -171,9 +203,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     title: '阅读纸色跟随系统',
                     subtitle: '深浅切换时自动切换夜间墨纸或素白宣纸',
                     value: readerCfg.followSystemTheme,
-                    onChanged: (v) => ref
-                        .read(readerSettingsProvider.notifier)
-                        .setFollowSystem(v),
+                    onChanged: (v) => ref.read(readerSettingsProvider.notifier).setFollowSystem(v),
                   ),
                   Divider(height: 1.0, color: tokens.borderSubtle),
                   SettingsSwitchTile(
@@ -181,23 +211,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     title: '阅读时保持屏幕常亮',
                     subtitle: '专注阅读期间禁止自动锁屏息屏',
                     value: readerCfg.keepScreenOn,
-                    onChanged: (v) => ref
-                        .read(readerSettingsProvider.notifier)
-                        .setKeepScreenOn(v),
+                    onChanged: (v) => ref.read(readerSettingsProvider.notifier).setKeepScreenOn(v),
                   ),
                   Divider(height: 1.0, color: tokens.borderSubtle),
                   SettingsSwitchTile(
                     icon: Icons.volume_up_outlined,
                     title: '物理音量键翻页',
-                    subtitle: caps.supportsVolumeKeyPaging
-                        ? '仅在全屏沉浸读文时拦截音量上下键'
-                        : '当前设备系统不支持物理音量键拦截',
-                    value: caps.supportsVolumeKeyPaging &&
-                        readerCfg.volumeKeyPaging,
+                    subtitle: caps.supportsVolumeKeyPaging ? '仅在全屏沉浸读文时拦截音量上下键' : '当前设备系统不支持物理音量键拦截',
+                    value: caps.supportsVolumeKeyPaging && readerCfg.volumeKeyPaging,
                     onChanged: caps.supportsVolumeKeyPaging
-                        ? (v) => ref
-                            .read(readerSettingsProvider.notifier)
-                            .setVolumeKeyPaging(v)
+                        ? (v) => ref.read(readerSettingsProvider.notifier).setVolumeKeyPaging(v)
                         : null,
                   ),
                 ],
@@ -217,10 +240,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             const SettingsSectionHeader(title: '书源、备份与云同步'),
             const SizedBox(height: SoftSpacing.sm),
             SoftCard(
-              padding: const EdgeInsets.symmetric(
-                horizontal: SoftSpacing.lg,
-                vertical: SoftSpacing.xs,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: SoftSpacing.lg, vertical: SoftSpacing.xs),
               child: Column(
                 children: [
                   SettingsNavTile(
@@ -248,86 +268,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
             ),
             const SizedBox(height: SoftSpacing.xl),
-            SoftCard(
-              padding: const EdgeInsets.symmetric(
-                horizontal: SoftSpacing.lg,
-                vertical: SoftSpacing.md,
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 40.0,
-                        height: 40.0,
-                        decoration: BoxDecoration(
-                          color: tokens.accentSoft,
-                          borderRadius: BorderRadius.circular(12.0),
-                        ),
-                        child:
-                            Icon(Icons.menu_book_rounded, color: tokens.accent),
-                      ),
-                      const SizedBox(width: SoftSpacing.md),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '阅微 · Yuewei',
-                              style: SoftTypography.cardTitle
-                                  .copyWith(color: tokens.textPrimary),
-                            ),
-                            const SizedBox(height: 2.0),
-                            Text(
-                              'v${caps.versionName} (${caps.versionCode}) · ${caps.platform.toUpperCase()} · 静谧纸感阅读器',
-                              style: SoftTypography.micro
-                                  .copyWith(color: tokens.textTertiary),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: SoftSpacing.md),
-                  Divider(height: 1.0, color: tokens.borderSubtle),
-                  SettingsNavTile(
-                    icon: Icons.system_update_alt_rounded,
-                    title: updateState.checking ? '正在检查应用更新...' : '检查应用更新',
-                    subtitle: updateState.availableRelease != null
-                        ? '发现新版本 v${updateState.availableRelease!.version}，点击查看更新详情'
-                        : '当前版本 v${caps.versionName} · 从 GitHub Releases 检查更新',
-                    trailing: updateState.checking
-                        ? SizedBox(
-                            width: 16.0,
-                            height: 16.0,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.0,
-                              valueColor:
-                                  AlwaysStoppedAnimation<Color>(tokens.accent),
-                            ),
-                          )
-                        : (updateState.availableRelease != null
-                            ? Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8.0,
-                                  vertical: 3.0,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: tokens.accentSoft,
-                                  borderRadius:
-                                      BorderRadius.circular(SoftRadius.pill),
-                                ),
-                                child: Text(
-                                  'NEW v${updateState.availableRelease!.version}',
-                                  style: SoftTypography.micro
-                                      .copyWith(color: tokens.accent),
-                                ),
-                              )
-                            : null),
-                    onTap: updateState.checking ? null : _handleCheckAppUpdate,
-                  ),
-                ],
-              ),
+            SettingsAppUpdateCard(
+              caps: caps,
+              updateState: updateState,
+              onTapUpdate: _handleCheckAppUpdate,
+              onToggleWifiAutoDownload: (v) => ref
+                  .read(appUpdateControllerProvider.notifier)
+                  .setWifiAutoDownloadEnabled(v),
             ),
           ],
         ),
