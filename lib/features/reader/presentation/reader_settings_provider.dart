@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
+import '../domain/chinese_variant_converter.dart';
 import '../engine/page_models.dart';
 
 @immutable
@@ -19,6 +20,8 @@ class ReaderSettingsState {
     this.letterSpacing = 0.35,
     this.indentFirstLine = true,
     this.layoutMode = ReaderLayoutMode.auto,
+    this.chineseVariant = ChineseVariantMode.none,
+    this.purgeRulesVersion = 0,
   });
 
   static const Object _unset = Object();
@@ -36,6 +39,8 @@ class ReaderSettingsState {
   final double letterSpacing;
   final bool indentFirstLine;
   final ReaderLayoutMode layoutMode;
+  final ChineseVariantMode chineseVariant;
+  final int purgeRulesVersion;
 
   ReaderSettingsState copyWith({
     double? fontSize,
@@ -51,6 +56,8 @@ class ReaderSettingsState {
     double? letterSpacing,
     bool? indentFirstLine,
     ReaderLayoutMode? layoutMode,
+    ChineseVariantMode? chineseVariant,
+    int? purgeRulesVersion,
   }) {
     return ReaderSettingsState(
       fontSize: fontSize ?? this.fontSize,
@@ -68,6 +75,8 @@ class ReaderSettingsState {
       letterSpacing: letterSpacing ?? this.letterSpacing,
       indentFirstLine: indentFirstLine ?? this.indentFirstLine,
       layoutMode: layoutMode ?? this.layoutMode,
+      chineseVariant: chineseVariant ?? this.chineseVariant,
+      purgeRulesVersion: purgeRulesVersion ?? this.purgeRulesVersion,
     );
   }
 
@@ -98,11 +107,17 @@ class ReaderSettingsNotifier extends Notifier<ReaderSettingsState> {
 
   int _mutationGen = 0;
   bool _disposed = false;
+  bool _loaded = false;
+  bool _variantEdited = false;
+
+  bool get hasResolvedVariant => _loaded || _variantEdited;
 
   @override
   ReaderSettingsState build() {
     _disposed = false;
     _mutationGen = 0;
+    _loaded = false;
+    _variantEdited = false;
     ref.onDispose(() => _disposed = true);
     _load();
     return const ReaderSettingsState();
@@ -128,8 +143,11 @@ class ReaderSettingsNotifier extends Notifier<ReaderSettingsState> {
     final indent = (await db.getPreference(_kIndentFirstLine)) != 'false';
     final layout =
         ReaderLayoutMode.fromName(await db.getPreference(_kLayoutMode));
+    final variant =
+        ChineseVariantMode.fromName(await db.getPreference(kPrefChineseVariantMode));
     if (_disposed || gen != _mutationGen) return;
 
+    _loaded = true;
     state = ReaderSettingsState(
       fontSize: (fs ?? 19.0).clamp(14.0, 30.0),
       spacingPreset: sp,
@@ -144,6 +162,8 @@ class ReaderSettingsNotifier extends Notifier<ReaderSettingsState> {
       letterSpacing: (ls ?? 0.35).clamp(0.0, 2.0),
       indentFirstLine: indent,
       layoutMode: layout,
+      chineseVariant: variant,
+      purgeRulesVersion: state.purgeRulesVersion,
     );
   }
 
@@ -255,6 +275,21 @@ class ReaderSettingsNotifier extends Notifier<ReaderSettingsState> {
     _mutationGen++;
     state = state.copyWith(layoutMode: mode);
     await ref.read(appDatabaseProvider).setPreference(_kLayoutMode, mode.name);
+  }
+
+  /// 设置正文简繁实时转换模式并持久化
+  Future<void> setChineseVariant(ChineseVariantMode mode) async {
+    _mutationGen++;
+    _variantEdited = true;
+    state = state.copyWith(chineseVariant: mode);
+    await ref
+        .read(appDatabaseProvider)
+        .setPreference(kPrefChineseVariantMode, mode.name);
+  }
+
+  /// 递增净化规则版本号，通知活跃阅读器实时清除内存缓存并重新渲染当前章
+  void bumpPurgeRulesVersion() {
+    state = state.copyWith(purgeRulesVersion: state.purgeRulesVersion + 1);
   }
 
   /// 恢复全部排版默认参数（保留纸感配色、翻页动效与按键/常亮偏好）

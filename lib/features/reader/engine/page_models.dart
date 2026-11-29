@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'chapter_media_protocol.dart';
 
 enum PageTurnMode {
   curl('仿真'),
@@ -221,6 +222,8 @@ class TypedLine {
     required this.charEnd,
     required this.isFirstLineOfPara,
     required this.isLastLineOfPara,
+    this.imageToken,
+    this.blockHeight = 0.0,
   });
 
   final String text;
@@ -229,6 +232,10 @@ class TypedLine {
   final int charEnd;
   final bool isFirstLineOfPara;
   final bool isLastLineOfPara;
+  final ChapterImageToken? imageToken;
+  final double blockHeight;
+
+  bool get isImage => imageToken != null;
 }
 
 @immutable

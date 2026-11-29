@@ -14,6 +14,7 @@ class PageRenderItem {
     this.isDualPage = false,
     this.spineWidth = 0.0,
     this.config,
+    this.imageCacheVersion = 0,
   });
 
   final int chapterIndex;
@@ -25,6 +26,7 @@ class PageRenderItem {
   final bool isDualPage;
   final double spineWidth;
   final TypographyConfig? config;
+  final int imageCacheVersion;
 
   int get _contentHash {
     var h = page.lines.length;
@@ -48,7 +50,7 @@ class PageRenderItem {
     final typoTag = cfg == null
         ? ''
         : '_${cfg.fontFamily ?? ''}_${cfg.paragraphGap}_${cfg.horizontalPadding}_${cfg.letterSpacing}_${cfg.indentFirstLine}';
-    return '${chapterIndex}_${page.pageIndex}_${totalPagesInChapter}_${page.charStart}_${page.charEnd}_${chapterTitle.hashCode}_${bookTitle.hashCode}_${isDualPage ? 1 : 0}_${rIdx}_${rEnd}_${spineTag}_$_contentHash$typoTag';
+    return '${chapterIndex}_${page.pageIndex}_${totalPagesInChapter}_${page.charStart}_${page.charEnd}_${chapterTitle.hashCode}_${bookTitle.hashCode}_${isDualPage ? 1 : 0}_${rIdx}_${rEnd}_${spineTag}_$_contentHash${typoTag}_img$imageCacheVersion';
   }
 
   @override
@@ -62,7 +64,8 @@ class PageRenderItem {
         other.rightPage == rightPage &&
         other.isDualPage == isDualPage &&
         other.spineWidth == spineWidth &&
-        other.config == config;
+        other.config == config &&
+        other.imageCacheVersion == imageCacheVersion;
   }
 
   @override
@@ -76,6 +79,7 @@ class PageRenderItem {
         isDualPage,
         spineWidth,
         config,
+        imageCacheVersion,
       );
 }
 

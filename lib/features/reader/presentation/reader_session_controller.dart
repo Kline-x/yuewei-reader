@@ -1,17 +1,21 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/providers.dart';
 import '../../../core/database/app_database.dart';
 import '../engine/dual_page_composer.dart';
 import '../engine/page_models.dart';
 import '../engine/reader_chapter_loader.dart';
 import '../engine/reader_page_slot.dart';
 import '../engine/reader_slide_window.dart';
+import 'reader_image_cache.dart';
 import 'reader_session_bootstrap.dart';
 
 export '../engine/dual_page_composer.dart';
 
 part 'reader_session_scroll_ops.dart';
+part 'reader_session_media_ops.dart';
 
 /// 阅读器章节加载、三章滑窗分页与跨模式进度同步控制器
 class ReaderSessionController extends ChangeNotifier {
@@ -31,6 +35,7 @@ class ReaderSessionController extends ChangeNotifier {
   final ReaderChapterLoader loader = ReaderChapterLoader();
   final ReaderSlideWindow window = ReaderSlideWindow();
   final ForegroundReadingTimer _readingTimer;
+  ReaderImageCache? _imageCache;
 
   Book? book;
   List<Chapter> chapters = const [];
@@ -85,6 +90,8 @@ class ReaderSessionController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _imageCache?.dispose();
+    _imageCache = null;
     final sec = _readingTimer.finishAndCollectSeconds();
     if (sec > 0) db.recordReadingSeconds(bookId, sec);
     super.dispose();
@@ -269,6 +276,7 @@ class ReaderSessionController extends ChangeNotifier {
     if (turnMode != PageTurnMode.scroll && (scrollBlocks.isEmpty || scrollBlocks.first.chapterIndex != chapterIndex)) {
       _ensureScrollBlocksAligned(chapterIndex);
     }
+    scheduleSlotImages();
   }
 
   ({PageRenderItem? prev, PageRenderItem? current, PageRenderItem? next})

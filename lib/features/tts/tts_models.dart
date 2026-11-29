@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:characters/characters.dart';
 import 'package:flutter/foundation.dart';
+import '../reader/engine/chapter_media_protocol.dart';
 
 enum TtsPlaybackStatus { idle, playing, paused }
 
@@ -130,8 +131,13 @@ class TtsTextChunker {
     '”', '’', '」', '』', '）', ')', '】', ']', '》',
   };
 
-  static String cleanParagraph(String raw) =>
-      raw.replaceAll('\u3000', '').replaceAll(RegExp(r'[\r\n\t]+'), ' ').trim();
+  static String cleanParagraph(String raw) {
+    if (isImageTokenParagraph(raw)) return '';
+    return stripOrDescribeToken(raw)
+        .replaceAll('\u3000', '')
+        .replaceAll(RegExp(r'[\r\n\t]+'), ' ')
+        .trim();
+  }
 
   /// 超长段落（> 1200 字素）按句末标点与 characters 边界拆分为安全子片段，绝不丢字、绝不劈裂代理对
   static List<String> splitForSpeech(

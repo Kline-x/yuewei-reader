@@ -2,6 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../core/database/app_database.dart';
 import '../../core/storage/chapter_file_store.dart';
+import '../reader/domain/chinese_variant_converter.dart';
+import '../reader/domain/purge_rule_engine.dart';
+import '../reader/domain/purge_rule_repository.dart';
 import '../reader/engine/content_pipeline.dart';
 import '../sources/data/source_repository.dart';
 import '../sources/engine/source_crawler_service.dart';
@@ -59,10 +62,11 @@ class TtsBackgroundChapterLoader {
       if (cached != null) {
         final parsed = pipeline.parseCachedText(cached);
         if (parsed.isNotEmpty) {
+          final transformed = await _applyReadTransforms(bookId, parsed);
           return (
             chapterIndex: targetChapterIndex,
             chapterTitle: targetChapter.title,
-            paragraphs: parsed,
+            paragraphs: transformed,
             totalChapters: chapters.length,
           );
         }
@@ -107,15 +111,29 @@ class TtsBackgroundChapterLoader {
         );
       }
 
+      final transformed = await _applyReadTransforms(bookId, paragraphs);
       return (
         chapterIndex: targetChapterIndex,
         chapterTitle: targetChapter.title,
-        paragraphs: paragraphs,
+        paragraphs: transformed,
         totalChapters: chapters.length,
       );
     } catch (_) {
       return null;
     }
+  }
+
+  Future<List<String>> _applyReadTransforms(
+    String bookId,
+    List<String> rawParagraphs,
+  ) async {
+    if (rawParagraphs.isEmpty) return rawParagraphs;
+    final rules = await PurgeRuleRepository(db: db).loadActiveRules(bookId: bookId);
+    final variant = ChineseVariantMode.fromName(
+      await db.getPreference(kPrefChineseVariantMode),
+    );
+    final purged = PurgeRuleEngine.apply(rawParagraphs, rules, bookId: bookId);
+    return ChineseVariantConverter.convertParagraphs(purged, variant);
   }
 
   /// 原子持久化后台听书的最新章节下标、标题与字符锚点

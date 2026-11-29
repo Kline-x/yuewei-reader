@@ -41,13 +41,15 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
       isDualPage: geometry.isDualPage,
       spineWidth: geometry.spineWidth,
     );
-    final slots = _session.buildSlots(
+    final slots = _session.buildSlotsWithMedia(
       isDualPage: geometry.isDualPage,
       spineWidth: geometry.spineWidth,
     );
     final isLocalBook = _session.book?.sourceId == kLocalBookSourceId;
     final isScrollMode = settings.turnMode == PageTurnMode.scroll;
     final currentSlot = slots.current;
+    final resolvedTitle = _session.book?.title ?? widget.bookTitle ?? '';
+    final resolvedAuthor = _session.book?.author ?? widget.bookAuthor ?? '';
     final annotationsByChapter = ReaderAnnotationController.groupByChapter(annotations);
     final isBookmarked = _resolveIsBookmarked(bookmarks, currentSlot, isScrollMode);
 
@@ -70,7 +72,11 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
       chapterIndex: _session.chapterIndex,
       totalChapters: _session.chapters.length,
       chapterTitles: _session.chapterTitles,
-      bookTitle: _session.book?.title ?? '',
+      bookTitle: resolvedTitle,
+      bookId: widget.bookId,
+      fileStore: ref.read(chapterFileStoreProvider),
+      resolvedImages: _session.resolvedImages,
+      imageCacheVersion: _session.imageCacheVersion,
       chapterTitle: _session.currentChapterTitle,
       inShelf: _session.book?.isInShelf ?? false,
       isBookmarked: isBookmarked,
@@ -96,6 +102,8 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
         paragraphs: currentSlot == null ? const [] : _session.paragraphsForChapter(currentSlot.chapterIndex),
       ),
       onTryTapAnnotation: (pos) => _tryTapPageAnnotation(pos, currentSlot, config, annotationsByChapter),
+      onTryTapImage: (pos) => _tryTapPageImage(pos, currentSlot, config),
+      onTapScrollImage: (token) => unawaited(_openImageViewer(token)),
       onLongPressScrollAt: _startScrollSelection,
       onTapScrollAnnotation: (ann) => unawaited(_openAnnotationDetail(ann)),
       onClearSelection: _annCtrl.clearSelection,
@@ -145,7 +153,7 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
       onOpenBookmarks: () => ReaderSheetsLauncher.openBookmarkSheet(
         context: context, db: _session.db, bookId: widget.bookId, currentChapterIndex: _session.chapterIndex,
         onSelectBookmark: _jumpToBookmarkOrHit, runWithGuard: _runWithSheetGuard,
-        bookTitle: _session.book?.title ?? '', bookAuthor: _session.book?.author ?? '',
+        bookTitle: resolvedTitle, bookAuthor: resolvedAuthor,
       ),
       onOpenSearch: () => ReaderSheetsLauncher.openInBookSearchSheet(
         context: context, bookId: widget.bookId, chapters: _session.chapters,
@@ -153,7 +161,9 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
         onSelectHit: _jumpToBookmarkOrHit, runWithGuard: _runWithSheetGuard,
       ),
       onToggleDark: () => ref.read(readerSettingsProvider.notifier).toggleDarkQuick(systemBrightness: systemBrightness),
-      onOpenTypography: () => ReaderSheetsLauncher.openTypographySheet(context: context, runWithGuard: _runWithSheetGuard),
+      onOpenTypography: () => _runWithSheetGuard(
+        () => ReaderTypographySheet.show(context, bookId: widget.bookId, bookTitle: resolvedTitle),
+      ),
     );
   }
 
@@ -219,6 +229,24 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
     unawaited(_openAnnotationDetail(hit));
     return true;
   }
+
+  bool _tryTapPageImage(Offset localPos, PageRenderItem? slot, TypographyConfig config) {
+    if (slot == null) return false;
+    final token = ReaderTextHitTester.hitTestPageImage(item: slot, config: config, localPos: localPos);
+    if (token == null) return false;
+    unawaited(_openImageViewer(token));
+    return true;
+  }
+
+  Future<void> _openImageViewer(ChapterImageToken token) => _runWithSheetGuard(
+        () => ReaderImageViewerSheet.show(
+          context,
+          bookId: widget.bookId,
+          token: token,
+          fileStore: ref.read(chapterFileStoreProvider),
+          predecodedImage: _session.ensureImageCache().getImage(widget.bookId, token.assetName),
+        ),
+      );
 
   Future<void> _openAnnotationDetail(Annotation ann) => ReaderSheetsLauncher.openAnnotationDetail(
         context: context, db: _session.db, controller: _annCtrl,

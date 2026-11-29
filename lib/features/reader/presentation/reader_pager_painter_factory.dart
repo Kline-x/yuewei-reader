@@ -26,6 +26,10 @@ class ReaderPagerPainterFactory {
     return turnMode;
   }
 
+  static bool _hasImages(PageRenderItem item) =>
+      item.page.lines.any((l) => l.isImage) ||
+      (item.rightPage?.lines.any((l) => l.isImage) ?? false);
+
   static CustomPainter build({
     required PageTurnMode turnMode,
     required PagePictureCache picCache,
@@ -41,19 +45,25 @@ class ReaderPagerPainterFactory {
     required Offset curlTouch,
     required Offset curlCorner,
     Map<int, List<Annotation>> annotationsByChapter = const {},
+    Map<String, ui.Image> resolvedImages = const {},
+    String? bookId,
+    int imageCacheVersion = 0,
   }) {
     final effectiveMode =
         resolveEffectiveTurnMode(turnMode, currentItem.isDualPage);
     ui.Picture obtainPic(PageRenderItem item) {
       final chAnns =
           annotationsByChapter[item.chapterIndex] ?? const <Annotation>[];
-      if (item.isDualPage || chAnns.isNotEmpty) {
+      if (item.isDualPage || chAnns.isNotEmpty || _hasImages(item)) {
         return (dualPicCache ?? _fallbackDualCache).obtain(
           item,
           config,
           theme,
           size,
           annotations: chAnns,
+          resolvedImages: resolvedImages,
+          bookId: bookId,
+          imageCacheVersion: imageCacheVersion,
         );
       }
       return picCache.obtain(item, config, theme, size);

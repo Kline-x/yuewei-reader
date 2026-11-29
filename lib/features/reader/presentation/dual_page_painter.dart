@@ -19,6 +19,8 @@ class DualPagePainter extends CustomPainter {
     required this.theme,
     required this.spineWidth,
     this.annotations = const [],
+    this.resolvedImages = const {},
+    this.bookId,
   });
 
   final TypedPage leftPage;
@@ -30,6 +32,8 @@ class DualPagePainter extends CustomPainter {
   final ReaderPaperTheme theme;
   final double spineWidth;
   final List<Annotation> annotations;
+  final Map<String, ui.Image> resolvedImages;
+  final String? bookId;
 
   /// 计算实际画布绘制尺寸（双页总宽 = 单栏宽 * 2 + 中缝书脊宽）
   static Size resolveViewportSize(
@@ -58,6 +62,8 @@ class DualPagePainter extends CustomPainter {
     required ReaderPaperTheme theme,
     double? spineWidth,
     List<Annotation> annotations = const [],
+    Map<String, ui.Image> resolvedImages = const {},
+    String? bookId,
   }) {
     if (fullSize.width <= 0 || fullSize.height <= 0) return;
 
@@ -87,6 +93,8 @@ class DualPagePainter extends CustomPainter {
       theme: theme,
       drawBackground: false,
       annotations: annotations,
+      resolvedImages: resolvedImages,
+      bookId: bookId,
     );
     canvas.restore();
 
@@ -110,6 +118,8 @@ class DualPagePainter extends CustomPainter {
         theme: theme,
         drawBackground: false,
         annotations: annotations,
+        resolvedImages: resolvedImages,
+        bookId: bookId,
       );
       canvas.restore();
     }
@@ -190,6 +200,8 @@ class DualPagePainter extends CustomPainter {
       theme: theme,
       spineWidth: spineWidth,
       annotations: annotations,
+      resolvedImages: resolvedImages,
+      bookId: bookId,
     );
   }
 
@@ -203,6 +215,8 @@ class DualPagePainter extends CustomPainter {
         oldDelegate.config != config ||
         oldDelegate.theme.id != theme.id ||
         oldDelegate.spineWidth != spineWidth ||
+        oldDelegate.bookId != bookId ||
+        !identical(oldDelegate.resolvedImages, resolvedImages) ||
         !ReaderAnnotationPainter.sameAnnotations(
           oldDelegate.annotations,
           annotations,
@@ -210,7 +224,7 @@ class DualPagePainter extends CustomPainter {
   }
 }
 
-/// 双页 ui.Picture 矢量录制 LRU 缓存（供双页与带批注单页共享零卡顿渲染）
+/// 双页 ui.Picture 矢量录制 LRU 缓存（供双页、带批注或含插图单页共享零卡顿渲染）
 class DualPagePictureCache {
   DualPagePictureCache({this.maxEntries = 10});
 
@@ -223,14 +237,18 @@ class DualPagePictureCache {
     ReaderPaperTheme theme,
     Size size, {
     List<Annotation> annotations = const [],
+    Map<String, ui.Image> resolvedImages = const {},
+    String? bookId,
+    int imageCacheVersion = 0,
   }) {
     final annTag = ReaderAnnotationPainter.rangeCacheTag(
       annotations,
       item.page.charStart,
       item.rightPage?.charEnd ?? item.page.charEnd,
     );
+    final imgTag = imageCacheVersion > 0 ? '_iv$imageCacheVersion' : '';
     final fullKey =
-        '${item.cacheKey}_${config.hashCode}_${theme.id}_${size.width.round()}x${size.height.round()}$annTag';
+        '${item.cacheKey}_${config.hashCode}_${theme.id}_${size.width.round()}x${size.height.round()}$annTag$imgTag';
     final existing = _cache.remove(fullKey);
     if (existing != null) {
       _cache[fullKey] = existing;
@@ -252,6 +270,8 @@ class DualPagePictureCache {
         theme: theme,
         spineWidth: item.spineWidth,
         annotations: annotations,
+        resolvedImages: resolvedImages,
+        bookId: bookId,
       );
     } else {
       PagePainter.drawPage(
@@ -264,6 +284,8 @@ class DualPagePictureCache {
         config: config,
         theme: theme,
         annotations: annotations,
+        resolvedImages: resolvedImages,
+        bookId: bookId,
       );
     }
 

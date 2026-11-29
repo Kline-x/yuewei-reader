@@ -11,26 +11,37 @@ import '../../../core/storage/chapter_file_store.dart';
 import '../../../design_system/feedback/app_feedback.dart';
 import '../../tts/tts_controller.dart';
 import '../domain/annotation_styles.dart';
+import '../engine/chapter_media_protocol.dart';
 import '../engine/page_models.dart';
 import '../engine/reader_page_slot.dart';
 import 'reader_annotation_controller.dart';
 import 'reader_body_view.dart';
 import 'reader_bookmark_helper.dart';
+import 'reader_image_viewer_sheet.dart';
 import 'reader_pager_views.dart';
 import 'reader_session_controller.dart';
 import 'reader_settings_provider.dart';
 import 'reader_sheets_launcher.dart';
 import 'reader_text_hit_tester.dart';
 import 'reader_tts_binding.dart';
+import 'reader_typography_sheet.dart';
 
 part 'reader_page_body_builder.dart';
 
 /// 沉浸纸感阅读器主视图（宿主机控制 + 生命周期计时 + 翻页视口装配，≤ 350 行）
 class ReaderPage extends ConsumerStatefulWidget {
-  const ReaderPage({super.key, required this.bookId, this.initialChapterIndex});
+  const ReaderPage({
+    super.key,
+    required this.bookId,
+    this.initialChapterIndex,
+    this.bookTitle,
+    this.bookAuthor,
+  });
 
   final String bookId;
   final int? initialChapterIndex;
+  final String? bookTitle;
+  final String? bookAuthor;
 
   @override
   ConsumerState<ReaderPage> createState() => _ReaderPageState();
@@ -45,6 +56,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   late final Stream<List<Bookmark>> _bookmarksStream;
   late final Stream<List<Annotation>> _annotationsStream;
   late final ProviderSubscription<TtsState> _ttsSub;
+  late final ProviderSubscription<ReaderSettingsState> _settingsSub;
   StreamSubscription<VolumeKeyEvent>? _volumeSub;
 
   bool _menuVisible = false, _sheetOpen = false;
@@ -76,6 +88,17 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
         );
       }
     });
+    _settingsSub = ref.listenManual<ReaderSettingsState>(
+      readerSettingsProvider,
+      (prev, next) {
+        if (!mounted || prev == null) return;
+        if (prev.chineseVariant != next.chineseVariant ||
+            prev.purgeRulesVersion != next.purgeRulesVersion) {
+          _pagerKey.currentState?.clearPictureCache();
+          unawaited(_session.reloadCurrentChapterForTransform());
+        }
+      },
+    );
     final initialTts = ref.read(ttsControllerProvider);
     if (!initialTts.isActive || initialTts.bookId == widget.bookId) {
       ReaderTtsBinding.attach(
@@ -120,6 +143,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _ttsSub.close();
+    _settingsSub.close();
     // 退出阅读器仅脱离回调，若当前处于活跃听书态绝不调用 ttsStop，实现后台无缝续播
     _ttsNotifier.detachReader(this, deferStateNotify: true);
     _volumeSub?.cancel();

@@ -2,7 +2,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../core/database/app_database.dart';
 import '../domain/scroll_text_hit_tester.dart';
+import '../engine/chapter_media_protocol.dart';
 import '../engine/page_models.dart';
+import '../engine/reader_image_layout.dart';
 import '../engine/reader_page_slot.dart';
 import '../engine/reader_scroll_layout.dart';
 import '../engine/typography_engine.dart';
@@ -42,21 +44,25 @@ class ReaderTextHitTester {
     var bestDist = double.infinity;
 
     for (final line in page.lines) {
-      final lineBottom = currentY + config.lineHeight;
+      final lineH = ReaderImageLayout.effectiveLineHeight(line, config);
+      final lineBottom = currentY + lineH;
       if (localPos.dy >= currentY - 4.0 && localPos.dy <= lineBottom + 4.0) {
+        if (line.isImage) return null;
         hitLine = line;
         hitLineY = currentY;
         bestDist = 0.0;
         break;
       }
-      final center = currentY + config.lineHeight * 0.5;
-      final dist = (localPos.dy - center).abs();
-      if (dist < bestDist) {
-        bestDist = dist;
-        hitLine = line;
-        hitLineY = currentY;
+      if (!line.isImage) {
+        final center = currentY + lineH * 0.5;
+        final dist = (localPos.dy - center).abs();
+        if (dist < bestDist) {
+          bestDist = dist;
+          hitLine = line;
+          hitLineY = currentY;
+        }
       }
-      currentY += config.lineHeight;
+      currentY += lineH;
       if (line.isLastLineOfPara) currentY += config.paragraphGap;
     }
 
@@ -103,6 +109,12 @@ class ReaderTextHitTester {
               ? TypographyEngine.measureHeadingHeight(item.chapterTitle, config)
               : 0.0);
       for (final line in page.lines) {
+        final lineH = ReaderImageLayout.effectiveLineHeight(line, config);
+        if (line.isImage) {
+          currentY += lineH;
+          if (line.isLastLineOfPara) currentY += config.paragraphGap;
+          continue;
+        }
         final s = math.max(startOffset, line.charStart);
         final e = math.min(endOffset, line.charEnd);
         if (s < e) {
@@ -135,7 +147,7 @@ class ReaderTextHitTester {
             );
           }
         }
-        currentY += config.lineHeight;
+        currentY += lineH;
         if (line.isLastLineOfPara) currentY += config.paragraphGap;
       }
     }
@@ -183,6 +195,36 @@ class ReaderTextHitTester {
     final offset = hitTestPageOffset(item: item, config: config, localPos: localPos);
     if (offset == null) return null;
     return findAnnotationAtOffset(annotations, offset);
+  }
+
+  /// 检测分页/双页点击坐标是否落在插图矩形内（命中则返回对应 ChapterImageToken）
+  static ChapterImageToken? hitTestPageImage({
+    required PageRenderItem item,
+    required TypographyConfig config,
+    required Offset localPos,
+  }) {
+    final resolved = _resolveColumnForX(item, config, localPos.dx, clamp: false);
+    if (resolved == null) return null;
+    final page = resolved.page;
+    var currentY = config.topPadding +
+        (page.showChapterHeading
+            ? TypographyEngine.measureHeadingHeight(item.chapterTitle, config)
+            : 0.0);
+    for (final line in page.lines) {
+      final lineH = ReaderImageLayout.effectiveLineHeight(line, config);
+      if (line.isImage && line.imageToken != null) {
+        final rect = ReaderImageLayout.resolveLineImageRect(
+          line: line,
+          originX: resolved.columnOriginX + config.horizontalPadding,
+          topY: currentY,
+          config: config,
+        );
+        if (rect.contains(localPos)) return line.imageToken;
+      }
+      currentY += lineH;
+      if (line.isLastLineOfPara) currentY += config.paragraphGap;
+    }
+    return null;
   }
 
   /// 连续滚动模式坐标命中（委托 `ScrollTextHitTester`）
