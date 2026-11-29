@@ -28,6 +28,8 @@ class LocalImportCard extends StatelessWidget {
     required this.onPickAndImport,
     required this.onOpenBook,
     required this.onGoShelf,
+    this.previewTxtSplit = false,
+    this.onTogglePreviewTxtSplit,
   });
 
   final bool importing;
@@ -35,6 +37,8 @@ class LocalImportCard extends StatelessWidget {
   final VoidCallback onPickAndImport;
   final ValueChanged<String> onOpenBook;
   final VoidCallback onGoShelf;
+  final bool previewTxtSplit;
+  final ValueChanged<bool>? onTogglePreviewTxtSplit;
 
   @override
   Widget build(BuildContext context) {
@@ -53,10 +57,7 @@ class LocalImportCard extends StatelessWidget {
             ),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 3.0),
-              decoration: BoxDecoration(
-                color: tokens.accentSoft,
-                borderRadius: BorderRadius.circular(SoftRadius.pill),
-              ),
+              decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: BorderRadius.circular(SoftRadius.pill)),
               child: Text('TXT · EPUB', style: SoftTypography.micro.copyWith(color: tokens.accent)),
             ),
           ]),
@@ -66,13 +67,35 @@ class LocalImportCard extends StatelessWidget {
             style: SoftTypography.body.copyWith(color: tokens.textSecondary),
           ),
           const SizedBox(height: SoftSpacing.lg),
-          SoftButton(
-            label: importing ? '正在解析导入…' : '选择本地电子书',
-            icon: Icons.drive_folder_upload_outlined,
-            expand: true,
-            isLoading: importing,
-            onPressed: onPickAndImport,
-          ),
+          Row(children: [
+            Expanded(
+              child: SoftButton(
+                label: importing ? '正在解析导入…' : '选择本地电子书',
+                icon: Icons.drive_folder_upload_outlined,
+                expand: true,
+                isLoading: importing,
+                onPressed: onPickAndImport,
+              ),
+            ),
+            if (onTogglePreviewTxtSplit != null) ...[
+              const SizedBox(width: SoftSpacing.sm),
+              Tooltip(
+                message: 'TXT 导入前预览分章',
+                child: Semantics(
+                  toggled: previewTxtSplit,
+                  label: 'TXT 导入前预览分章',
+                  child: SoftButton(
+                    label: '自选分章',
+                    icon: previewTxtSplit ? Icons.check_circle_rounded : Icons.tune_rounded,
+                    tone: SoftButtonTone.tonal,
+                    backgroundColor: previewTxtSplit ? tokens.accentSoft : null,
+                    foregroundColor: previewTxtSplit ? tokens.accent : null,
+                    onPressed: importing ? null : () => onTogglePreviewTxtSplit!(!previewTxtSplit),
+                  ),
+                ),
+              ),
+            ],
+          ]),
           if (imported != null) ...[
             const SizedBox(height: SoftSpacing.md),
             _surfaceBox(

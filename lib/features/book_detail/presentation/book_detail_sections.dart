@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/storage/chapter_file_store.dart';
-import '../../../design_system/components/book_cover.dart';
 import '../../../design_system/components/soft_button.dart';
 import '../../../design_system/components/soft_card.dart';
 import '../../../design_system/tokens/soft_metrics.dart';
 import '../../../design_system/tokens/soft_tokens.dart';
 import '../../sources/engine/source_crawler_service.dart';
+import 'book_detail_custom_actions.dart';
 import 'book_detail_tiles.dart';
 
 /// 书籍详情页顶部信息卡、状态看板、操作区、简介卡与最新更新卡（≤ 350 行）
@@ -27,6 +27,8 @@ class BookDetailHeaderSection extends StatelessWidget {
     required this.onToggleIntro,
     required this.onLocateCurrent,
     required this.onToggleOrder,
+    this.onTapCover,
+    this.onLocalAction,
   });
 
   final Book book;
@@ -43,6 +45,8 @@ class BookDetailHeaderSection extends StatelessWidget {
   final VoidCallback onToggleIntro;
   final VoidCallback onLocateCurrent;
   final VoidCallback onToggleOrder;
+  final VoidCallback? onTapCover;
+  final VoidCallback? onLocalAction;
 
   @override
   Widget build(BuildContext context) {
@@ -61,13 +65,7 @@ class BookDetailHeaderSection extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            BookCover(
-              title: book.title,
-              coverUrl: book.coverUrl,
-              width: 96.0,
-              height: 132.0,
-              radius: 16.0,
-            ),
+            EditableBookCover(book: book, onTap: onTapCover),
             const SizedBox(width: SoftSpacing.lg),
             Expanded(
               child: Column(
@@ -77,37 +75,23 @@ class BookDetailHeaderSection extends StatelessWidget {
                     book.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: SoftTypography.displayTitle.copyWith(
-                      fontSize: 21.0,
-                      color: tokens.textPrimary,
-                    ),
+                    style: SoftTypography.displayTitle.copyWith(fontSize: 21.0, color: tokens.textPrimary),
                   ),
                   const SizedBox(height: 6.0),
                   Text(
                     book.author.isNotEmpty ? book.author : '未知作者',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: SoftTypography.body
-                        .copyWith(color: tokens.textSecondary),
+                    style: SoftTypography.body.copyWith(color: tokens.textSecondary),
                   ),
                   if (safeCategory.isNotEmpty) ...[
                     const SizedBox(height: 8.0),
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 160.0),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10.0, vertical: 3.0),
-                        decoration: BoxDecoration(
-                          color: tokens.accentSoft,
-                          borderRadius: BorderRadius.circular(SoftRadius.pill),
-                        ),
-                        child: Text(
-                          safeCategory,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: SoftTypography.micro
-                              .copyWith(color: tokens.accent),
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 3.0),
+                        decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: BorderRadius.circular(SoftRadius.pill)),
+                        child: Text(safeCategory, maxLines: 1, overflow: TextOverflow.ellipsis, style: SoftTypography.micro.copyWith(color: tokens.accent)),
                       ),
                     ),
                   ],
@@ -158,6 +142,18 @@ class BookDetailHeaderSection extends StatelessWidget {
                 style: IconButton.styleFrom(backgroundColor: tokens.surface, shape: const CircleBorder()),
                 onPressed: onOpenDownload,
                 icon: Icon(Icons.download_for_offline_outlined, color: tokens.textPrimary),
+              ),
+            ] else if (onLocalAction != null) ...[
+              const SizedBox(width: SoftSpacing.sm),
+              IconButton(
+                tooltip: BookDetailCustomActions.isLocalEpub(book) ? '重新解析插图' : '自定义重新分章',
+                constraints: const BoxConstraints(minWidth: 46.0, minHeight: 46.0),
+                style: IconButton.styleFrom(backgroundColor: tokens.surface, shape: const CircleBorder()),
+                onPressed: onLocalAction,
+                icon: Icon(
+                  BookDetailCustomActions.isLocalEpub(book) ? Icons.image_search_rounded : Icons.auto_fix_high_rounded,
+                  color: tokens.textPrimary,
+                ),
               ),
             ],
             const SizedBox(width: SoftSpacing.sm),
