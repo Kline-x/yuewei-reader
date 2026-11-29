@@ -1,19 +1,22 @@
 import 'package:flutter/material.dart';
+import '../../../core/database/annotation_dao.dart';
 import '../../../core/database/app_database.dart';
 import '../../../design_system/components/soft_card.dart';
 import '../../../design_system/tokens/soft_metrics.dart';
 import '../../../design_system/tokens/soft_tokens.dart';
 
-/// 设置页双卡片实时阅读统计看板
+/// 设置页双卡片实时阅读统计看板（支持可选跨书笔记跳转引导行）
 class SettingsRealtimeStatsRow extends StatelessWidget {
   const SettingsRealtimeStatsRow({
     super.key,
     required this.db,
     this.onTapStats,
+    this.onTapNotes,
   });
 
   final AppDatabase db;
   final VoidCallback? onTapStats;
+  final VoidCallback? onTapNotes;
 
   static String formatDuration(int totalSeconds) {
     if (totalSeconds <= 0) return '尚未计时';
@@ -37,7 +40,7 @@ class SettingsRealtimeStatsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = SoftTokens.of(context);
-    return Row(
+    final statsRow = Row(
       children: [
         Expanded(
           child: StreamBuilder<int>(
@@ -125,6 +128,48 @@ class SettingsRealtimeStatsRow extends StatelessWidget {
               );
             },
           ),
+        ),
+      ],
+    );
+    if (onTapNotes == null) return statsRow;
+    return Column(
+      children: [
+        statsRow,
+        const SizedBox(height: SoftSpacing.md),
+        StreamBuilder<List<AnnotationWithBook>>(
+          stream: db.watchAllAnnotationsWithBook(),
+          builder: (_, snap) {
+            final items = snap.data ?? const <AnnotationWithBook>[];
+            final bookCount = items.map((e) => e.annotation.bookId).toSet().length;
+            final summary = items.isEmpty
+                ? '尚未记录划线与批注'
+                : '${items.length} 条笔记 · 跨越 $bookCount 部藏书';
+            return SoftCard(
+              key: const Key('settings_notes_entry_card'),
+              padding: const EdgeInsets.symmetric(horizontal: SoftSpacing.md, vertical: 11.0),
+              radius: SoftRadius.subCard,
+              onTap: onTapNotes,
+              child: Row(
+                children: [
+                  Icon(Icons.bookmarks_outlined, size: 16.0, color: tokens.accent),
+                  const SizedBox(width: 8.0),
+                  Text('全部笔记', style: SoftTypography.caption.copyWith(color: tokens.textPrimary, fontWeight: FontWeight.w700)),
+                  const SizedBox(width: 8.0),
+                  Expanded(
+                    child: Text(
+                      summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: SoftTypography.micro.copyWith(color: tokens.textSecondary),
+                    ),
+                  ),
+                  const SizedBox(width: 4.0),
+                  Icon(Icons.chevron_right_rounded, size: 16.0, color: tokens.textTertiary),
+                ],
+              ),
+            );
+          },
         ),
       ],
     );
