@@ -12,6 +12,7 @@ import '../../../design_system/tokens/soft_tokens.dart';
 import '../../reader/presentation/reader_download_sheet.dart';
 import '../../reader/presentation/reader_source_sheet.dart';
 import '../../sources/domain/book_match_models.dart';
+import 'book_detail_custom_actions.dart';
 import 'book_detail_loader.dart';
 import 'book_detail_sections.dart';
 import 'book_detail_tiles.dart';
@@ -40,6 +41,7 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
   String? _errorMsg;
   bool _introExpanded = false;
   bool _descending = false;
+  bool _processingCustom = false;
   int _loadEpoch = 0;
 
   String get _resolvedBookId =>
@@ -201,6 +203,42 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
           ? book.latestChapterTitle.trim()
           : (_chapters.isNotEmpty ? _chapters.last.title : '');
 
+  void _applyBookUpdate(({Book book, List<Chapter>? chapters}) res) {
+    if (!mounted) return;
+    setState(() {
+      _book = res.book;
+      if (res.chapters != null) _chapters = res.chapters!;
+    });
+  }
+
+  Future<void> _openCustomSheet(Book book, {bool coverOnly = false}) async {
+    if (_processingCustom) return;
+    setState(() => _processingCustom = true);
+    try {
+      await BookDetailCustomActions.showActionsSheet(
+        context, book: book, db: ref.read(appDatabaseProvider),
+        fileStore: ref.read(chapterFileStoreProvider), importService: ref.read(localImportServiceProvider),
+        coverOnly: coverOnly, onBookUpdated: _applyBookUpdate,
+      );
+    } finally {
+      if (mounted) setState(() => _processingCustom = false);
+    }
+  }
+
+  Future<void> _triggerLocalAction(Book book) async {
+    if (_processingCustom) return;
+    setState(() => _processingCustom = true);
+    try {
+      final res = await BookDetailCustomActions.handleLocalBookAction(
+        context, book: book, db: ref.read(appDatabaseProvider),
+        fileStore: ref.read(chapterFileStoreProvider), importService: ref.read(localImportServiceProvider),
+      );
+      if (res != null) _applyBookUpdate((book: res.book, chapters: res.chapters));
+    } finally {
+      if (mounted) setState(() => _processingCustom = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = SoftTokens.of(context);
@@ -209,28 +247,35 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
     return Scaffold(
       body: AmbientBackground(
         child: SafeArea(
-          child: Column(
-            children: [
-              BookDetailTopBar(
-                hasBook: book != null,
-                isLocal: isLocal,
-                refreshingMeta: _refreshingMeta,
-                sourceName: _sourceName,
-                onBack: () => Navigator.of(context).pop(),
-                onRefresh: _refreshingMeta || book == null
-                    ? null
-                    : () => _refreshFromNetwork(existing: book, manual: true),
-                onSwitchSource: _openSourceSwitcher,
-              ),
+          child: Column(children: [
+            Row(children: [
               Expanded(
-                child: _loading
-                    ? Center(child: CircularProgressIndicator(color: tokens.accent))
-                    : _errorMsg != null || book == null
-                        ? EmptyErrorView(icon: Icons.cloud_off_rounded, title: '详情加载失败', description: _errorMsg, actionLabel: '重试', onAction: _loadDetail)
-                        : _buildBody(context, book),
+                child: BookDetailTopBar(
+                  hasBook: book != null, isLocal: isLocal, refreshingMeta: _refreshingMeta, sourceName: _sourceName,
+                  onBack: () => Navigator.of(context).pop(),
+                  onRefresh: _refreshingMeta || book == null ? null : () => _refreshFromNetwork(existing: book, manual: true),
+                  onSwitchSource: _openSourceSwitcher,
+                ),
               ),
-            ],
-          ),
+              if (book != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8.0),
+                  child: IconButton(
+                    tooltip: '更多操作',
+                    constraints: const BoxConstraints(minWidth: 40.0, minHeight: 40.0),
+                    onPressed: _processingCustom ? null : () => _openCustomSheet(book),
+                    icon: Icon(Icons.more_horiz_rounded, color: tokens.textPrimary),
+                  ),
+                ),
+            ]),
+            Expanded(
+              child: _loading
+                  ? Center(child: CircularProgressIndicator(color: tokens.accent))
+                  : _errorMsg != null || book == null
+                      ? EmptyErrorView(icon: Icons.cloud_off_rounded, title: '详情加载失败', description: _errorMsg, actionLabel: '重试', onAction: _loadDetail)
+                      : _buildBody(context, book),
+            ),
+          ]),
         ),
       ),
     );
@@ -242,60 +287,32 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
   }
 
   Widget _buildBody(BuildContext context, Book book) {
-    final displayChapters =
-        _descending ? _chapters.reversed.toList() : _chapters;
+    final isLocal = book.sourceId == kLocalBookSourceId;
+    final displayChapters = _descending ? _chapters.reversed.toList() : _chapters;
     return CustomScrollView(
       controller: _scrollCtrl,
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
-              SoftSpacing.xl, SoftSpacing.sm, SoftSpacing.xl, SoftSpacing.lg),
+          padding: const EdgeInsets.fromLTRB(SoftSpacing.xl, SoftSpacing.sm, SoftSpacing.xl, SoftSpacing.lg),
           sliver: SliverToBoxAdapter(
             child: KeyedSubtree(
               key: _headerKey,
               child: BookDetailHeaderSection(
-                book: book,
-                chapterCount: _chapters.length,
-                sourceName: _sourceName,
-                latestChapterTitle: _resolveLatestChapterTitle(book),
-                refreshingMeta: _refreshingMeta,
-                introExpanded: _introExpanded,
-                descending: _descending,
-                onToggleShelf: _toggleShelf,
+                book: book, chapterCount: _chapters.length, sourceName: _sourceName,
+                latestChapterTitle: _resolveLatestChapterTitle(book), refreshingMeta: _refreshingMeta,
+                introExpanded: _introExpanded, descending: _descending, onToggleShelf: _toggleShelf,
                 onOpenDownload: () => ReaderDownloadSheet.show(
-                  context,
-                  bookId: book.id,
-                  bookTitle: book.title,
-                  totalChapters: _chapters.length,
-                  currentChapterIndex: book.currentChapterIndex,
+                  context, bookId: book.id, bookTitle: book.title,
+                  totalChapters: _chapters.length, currentChapterIndex: book.currentChapterIndex,
                 ),
-                onStartReading: _chapters.isEmpty
-                    ? null
-                    : () => _pushAndReload('/reader/${book.id}'),
-                onTapLatestChapter: _chapters.isEmpty
-                    ? null
-                    : () => _pushAndReload(
-                        '/reader/${book.id}?chapter=${_chapters.length - 1}'),
-                onToggleIntro: () =>
-                    setState(() => _introExpanded = !_introExpanded),
-                onLocateCurrent: () {
-                  final idx = displayChapters.indexWhere(
-                    (c) => c.chapterIndex == book.currentChapterIndex,
-                  );
-                  if (idx < 0 || !_scrollCtrl.hasClients) return;
-                  final box =
-                      _headerKey.currentContext?.findRenderObject() as RenderBox?;
-                  final headerH = (box?.size.height ?? 460.0) +
-                      SoftSpacing.sm +
-                      SoftSpacing.lg;
-                  final target = (headerH + idx * BookDetailChapterTile.rowExtent - 72.0)
-                      .clamp(0.0, _scrollCtrl.position.maxScrollExtent);
-                  _scrollCtrl.animateTo(
-                    target,
-                    duration: const Duration(milliseconds: 280),
-                    curve: Curves.easeOutCubic,
-                  );
-                },
+                onStartReading: _chapters.isEmpty ? null : () => _pushAndReload('/reader/${book.id}'),
+                onTapLatestChapter: _chapters.isEmpty ? null : () => _pushAndReload('/reader/${book.id}?chapter=${_chapters.length - 1}'),
+                onToggleIntro: () => setState(() => _introExpanded = !_introExpanded),
+                onTapCover: _processingCustom ? null : () => _openCustomSheet(book, coverOnly: true),
+                onLocalAction: isLocal && !_processingCustom ? () => _triggerLocalAction(book) : null,
+                onLocateCurrent: () => BookDetailCustomActions.scrollToCurrentChapter(
+                  scrollCtrl: _scrollCtrl, headerKey: _headerKey, displayChapters: displayChapters, book: book,
+                ),
                 onToggleOrder: () => setState(() => _descending = !_descending),
               ),
             ),
@@ -310,11 +327,9 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
               final ch = displayChapters[i];
               return BookDetailChapterTile(
                 chapter: ch,
-                isCurrent: book.hasEverRead &&
-                    ch.chapterIndex == book.currentChapterIndex,
+                isCurrent: book.hasEverRead && ch.chapterIndex == book.currentChapterIndex,
                 showDivider: i < displayChapters.length - 1,
-                onTap: () => _pushAndReload(
-                    '/reader/${book.id}?chapter=${ch.chapterIndex}'),
+                onTap: () => _pushAndReload('/reader/${book.id}?chapter=${ch.chapterIndex}'),
               );
             },
           ),

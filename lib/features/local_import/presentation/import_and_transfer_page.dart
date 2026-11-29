@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path/path.dart' as p;
 import '../../../app/providers.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/platform/host_bridge.dart';
@@ -12,8 +14,12 @@ import '../../../design_system/components/ambient_background.dart';
 import '../../../design_system/feedback/app_feedback.dart';
 import '../../../design_system/tokens/soft_metrics.dart';
 import '../../../design_system/tokens/soft_tokens.dart';
+import '../data/local_import_service.dart';
+import '../engine/charset_and_txt_parser.dart';
+import '../engine/txt_split_preview.dart';
 import '../wifi/wifi_transfer_server.dart';
 import 'import_transfer_cards.dart';
+import 'txt_split_rule_sheet.dart';
 
 /// 本机导入与局域网 Wi-Fi 无线传书工作台（离开页面自动关闭局域网服务）
 class ImportAndTransferPage extends ConsumerStatefulWidget {
@@ -29,8 +35,10 @@ class _ImportAndTransferPageState extends ConsumerState<ImportAndTransferPage> {
   StreamSubscription<WifiReceivedItem>? _sub;
   final List<WifiReceivedEntry> _received = [];
   Book? _lastImported;
+  bool _picking = false;
   bool _importing = false;
   bool _togglingWifi = false;
+  bool _previewTxtSplit = false;
 
   @override
   void initState() {
@@ -78,16 +86,83 @@ class _ImportAndTransferPageState extends ConsumerState<ImportAndTransferPage> {
     return matches.isEmpty ? null : matches.first.id;
   }
 
+  Future<bool> _isLikelyTxtBook(File file, String fileName) async {
+    final ext = p.extension(fileName).toLowerCase();
+    if (ext == '.txt') return true;
+    if (ext == '.epub') return false;
+    if (!await file.exists()) return false;
+    final raf = await file.open();
+    try {
+      final header = await raf.read(4);
+      final isZip = header.length >= 4 &&
+          header[0] == 0x50 &&
+          header[1] == 0x4B &&
+          header[2] == 0x03 &&
+          header[3] == 0x04;
+      return !isZip;
+    } finally {
+      await raf.close();
+    }
+  }
+
+  Future<List<int>> _readPreviewPrefixBytes(File file) async {
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in file.openRead(0, TxtSplitPreviewEngine.maxPreviewBytes)) {
+      builder.add(chunk);
+    }
+    return builder.takeBytes();
+  }
+
+  Future<void> _cleanupTempPickedBook(File file) async {
+    try {
+      if (!p.split(file.path).contains('picked_books')) return;
+      if (await file.exists()) await file.delete();
+    } catch (_) {}
+  }
+
   Future<void> _pickAndImport() async {
-    if (_importing) return;
-    setState(() => _importing = true);
+    if (_picking || _importing) return;
+    _picking = true;
+    File? pendingTempFile;
     try {
       final picked = await HostBridge.instance.pickLocalBookFile();
       if (picked == null) return;
+      pendingTempFile = File(picked.path);
+
+      String? customPattern;
+      var autoSliceChars = CharsetAndTxtParser.defaultAutoSliceChars;
+      var forceAutoSlice = false;
+
+      if (_previewTxtSplit && await _isLikelyTxtBook(pendingTempFile, picked.name)) {
+        if (!await pendingTempFile.exists()) {
+          throw FileSystemException('本地书籍文件不存在', picked.path);
+        }
+        if (await pendingTempFile.length() > LocalImportService.maxImportFileBytes) {
+          throw const FormatException('所选书籍文件超过 120MB 上限，暂不支持导入');
+        }
+        final sampleBytes = await _readPreviewPrefixBytes(pendingTempFile);
+        if (!mounted) return;
+        final rule = await showTxtSplitRuleSheet(
+          context,
+          title: picked.name,
+          sampleBytesOrEmpty: sampleBytes,
+          confirmLabel: '确认按此规则导入',
+        );
+        if (rule == null) return;
+        customPattern = rule.customPattern;
+        autoSliceChars = rule.autoSliceChars;
+        forceAutoSlice = rule.forceAutoSlice;
+      }
+
+      if (mounted) setState(() => _importing = true);
       final book = await ref.read(localImportServiceProvider).importFromFile(
             picked.path,
             originalFileName: picked.name,
+            customPattern: customPattern,
+            autoSliceChars: autoSliceChars,
+            forceAutoSlice: forceAutoSlice,
           );
+      pendingTempFile = null;
       if (!mounted) return;
       setState(() => _lastImported = book);
       AppFeedback.showToast(context, '已导入《${book.title}》（${book.totalChapters} 章）');
@@ -97,7 +172,11 @@ class _ImportAndTransferPageState extends ConsumerState<ImportAndTransferPage> {
           : (e is FileSystemException ? e.message : '导入失败，请确认文件为有效 TXT 或 EPUB');
       if (mounted) AppFeedback.showToast(context, msg, isError: true);
     } finally {
-      if (mounted) setState(() => _importing = false);
+      _picking = false;
+      if (pendingTempFile != null) {
+        await _cleanupTempPickedBook(pendingTempFile);
+      }
+      if (mounted && _importing) setState(() => _importing = false);
     }
   }
 
@@ -210,6 +289,9 @@ class _ImportAndTransferPageState extends ConsumerState<ImportAndTransferPage> {
                     LocalImportCard(
                       importing: _importing,
                       lastImported: _lastImported,
+                      previewTxtSplit: _previewTxtSplit,
+                      onTogglePreviewTxtSplit: (v) =>
+                          setState(() => _previewTxtSplit = v),
                       onPickAndImport: _pickAndImport,
                       onOpenBook: (id) => context.push('/reader/$id'),
                       onGoShelf: _goShelf,
