@@ -37,28 +37,36 @@ class SyncWebdavAutoSection extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Divider(height: 1.0, color: tokens.borderSubtle),
+              if (!state.enabled)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8.0, bottom: 2.0),
+                  child: Text(
+                    '总开关关闭时子策略已暂停，开启后自动恢复既有配置',
+                    style: SoftTypography.micro.copyWith(color: tokens.textSecondary),
+                  ),
+                ),
               SettingsSwitchTile(
                 icon: Icons.rocket_launch_outlined,
                 title: '冷启动静默同步',
                 subtitle: '应用启动约 6 秒后静默拉取云端快照并无损合并',
-                value: state.onLaunch,
-                onChanged: ctrl.setOnLaunch,
+                value: state.enabled ? state.onLaunch : false,
+                onChanged: state.enabled ? ctrl.setOnLaunch : null,
               ),
               Divider(height: 1.0, color: tokens.borderSubtle),
               SettingsSwitchTile(
                 icon: Icons.menu_book_rounded,
                 title: '退出阅读器合并上传',
                 subtitle: '返回书架防抖 1.5 秒后先合再传，避免多端进度覆盖',
-                value: state.onReaderExit,
-                onChanged: ctrl.setOnReaderExit,
+                value: state.enabled ? state.onReaderExit : false,
+                onChanged: state.enabled ? ctrl.setOnReaderExit : null,
               ),
               Divider(height: 1.0, color: tokens.borderSubtle),
               SettingsSwitchTile(
                 icon: Icons.wifi_rounded,
                 title: '仅 Wi-Fi 自动同步',
                 subtitle: '移动蜂窝网络下跳过自动拉取与上传以节省流量',
-                value: state.wifiOnly,
-                onChanged: ctrl.setWifiOnly,
+                value: state.enabled ? state.wifiOnly : false,
+                onChanged: state.enabled ? ctrl.setWifiOnly : null,
               ),
               Divider(height: 1.0, color: tokens.borderSubtle),
               Padding(
@@ -107,17 +115,17 @@ class SyncWebdavAutoSection extends ConsumerWidget {
       key: const Key('webdav_auto_sync_unconfigured_hint'),
       padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
       decoration: BoxDecoration(
-        color: tokens.accentSoft.withValues(alpha: 0.65),
+        color: tokens.accentSoft.withValues(alpha: 0.22),
         borderRadius: BorderRadius.circular(SoftRadius.control),
-        border: Border.all(color: tokens.borderSubtle, width: 0.8),
+        border: Border.all(color: tokens.accent.withValues(alpha: 0.35), width: 1.0),
       ),
       child: Row(children: [
         Icon(Icons.info_outline_rounded, size: 16.0, color: tokens.accent),
         const SizedBox(width: 8.0),
         Expanded(
           child: Text(
-            '请先保存上方 WebDAV 连接配置，自动同步方可在后台生效',
-            style: SoftTypography.caption.copyWith(color: tokens.textSecondary),
+            '请先保存上方 WebDAV 配置，方可启用后台自动同步',
+            style: SoftTypography.caption.copyWith(color: tokens.textPrimary),
           ),
         ),
       ]),

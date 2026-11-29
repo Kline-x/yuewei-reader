@@ -20,7 +20,6 @@ import '../features/stats/presentation/all_notes_page.dart';
 import '../features/stats/presentation/reading_stats_page.dart';
 import '../features/sync/presentation/sync_and_backup_page.dart';
 import '../features/tts/global_tts_mini_capsule.dart';
-import '../features/tts/tts_controller.dart';
 import 'providers.dart';
 
 final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -279,12 +278,10 @@ class _StatsRoutePageState extends ConsumerState<_StatsRoutePage> {
   Widget build(BuildContext context) {
     final db = ref.watch(appDatabaseProvider);
     _ensureBound(db);
-    final hasTtsCapsule =
-        ref.watch(ttsControllerProvider.select((s) => s.isActive));
     return ReadingStatsPage(
       loadSamples: _loadSamples,
       refreshSignal: _refreshSignal,
-      hasTtsCapsule: hasTtsCapsule,
+      hasTtsCapsule: false,
       onOpenAllNotes: () => context.push('/notes'),
       onOpenBook: (rank) async {
         final book = await db.getBookById(rank.bookId);
@@ -306,11 +303,9 @@ class _NotesRoutePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final db = ref.watch(appDatabaseProvider);
-    final hasTtsCapsule =
-        ref.watch(ttsControllerProvider.select((s) => s.isActive));
     return AllNotesPage(
       db: db,
-      hasTtsCapsule: hasTtsCapsule,
+      hasTtsCapsule: false,
       onOpenNoteInReader: (item) async {
         final ann = item.annotation;
         final book = await db.getBookById(ann.bookId);

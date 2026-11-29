@@ -1,9 +1,7 @@
 import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:path/path.dart' as p;
-import '../../../core/database/annotation_dao.dart';
 import '../../../core/database/app_database.dart';
-import '../../../core/database/bookmark_dao.dart';
 import '../../../core/storage/chapter_asset_store.dart';
 import '../../../core/storage/chapter_file_store.dart';
 import '../../sources/domain/book_match_models.dart';
@@ -11,6 +9,7 @@ import '../engine/charset_and_txt_parser.dart';
 import '../engine/epub_book_parser.dart';
 import '../engine/image_dimension_probe.dart';
 import '../engine/txt_split_preview.dart';
+import 'local_resplit_remapper.dart';
 
 /// 本地 TXT / EPUB 书籍导入服务（幂等防重入 + 图文资产落盘 + 自定义分章/重分章 + 批注书签重映射）
 class LocalImportService {
@@ -142,8 +141,14 @@ class LocalImportService {
     bool forceAutoSlice = false,
   }) async {
     final existing = await _requireLocalTxtBook(bookId, actionDesc: '重新分章');
-    final oldChapters = await db.getChaptersByBook(bookId);
-    final rawText = await _assembleTxtFromCache(bookId, oldChapters);
+    final oldSnapshots = await LocalResplitRemapper.captureOldSnapshots(
+      db: db,
+      fileStore: fileStore,
+      bookId: bookId,
+    );
+    final rawText = TxtSplitPreviewEngine.assembleRestorableTxtText(
+      oldSnapshots.where((s) => s.content.trim().isNotEmpty).map((s) => (title: s.title, content: s.content)),
+    );
     if (rawText.trim().isEmpty) throw const FormatException('本地章节缓存缺失，无法重新分章');
 
     final parsed = await CharsetAndTxtParser.parseTextInIsolate(
@@ -155,7 +160,13 @@ class LocalImportService {
       forceAutoSlice: forceAutoSlice,
     );
     if (parsed.chapters.isEmpty) throw const FormatException('未能按当前分章规则切分出有效章节');
-    return _persistParsedBook(bookId: bookId, parsed: parsed, existing: existing, preserveExistingMeta: true);
+    return _persistParsedBook(
+      bookId: bookId,
+      parsed: parsed,
+      existing: existing,
+      preserveExistingMeta: true,
+      preloadedOldSnapshots: oldSnapshots,
+    );
   }
 
   /// 为指定本地藏书更新自定义封面图片并持久化至沙盒相对路径
@@ -199,7 +210,14 @@ class LocalImportService {
     required Book? existing,
     String? overrideCoverPath,
     bool preserveExistingMeta = false,
+    List<OldChapterSnapshot>? preloadedOldSnapshots,
   }) async {
+    // 清理旧章节磁盘缓存前先采集旧章快照，供重分章/重导后按全文游标同步重算进度、书签与批注偏移
+    final oldSnapshots = preloadedOldSnapshots ??
+        (existing != null
+            ? await LocalResplitRemapper.captureOldSnapshots(db: db, fileStore: fileStore, bookId: bookId)
+            : const <OldChapterSnapshot>[]);
+
     // 清理同 ID 旧章节与图片资产后再分批落盘，避免章节或插图变更后遗留孤立文件
     await fileStore.clearBookCache(bookId);
     final chapterRows = <ChaptersCompanion>[];
@@ -235,20 +253,9 @@ class LocalImportService {
     }
 
     final now = DateTime.now();
-    final chapterPairs = parsed.chapters.map((c) => (index: c.index, title: c.title)).toList(growable: false);
 
     await db.transaction(() async {
       final total = parsed.chapters.length;
-      final mappedProgress = (existing != null && existing.hasEverRead)
-          ? resolveRemappedChapter(chapterPairs, existing.currentChapterTitle, existing.currentChapterIndex)
-          : (index: 0, title: parsed.chapters.first.title, matched: true);
-      final keptIndex = mappedProgress.index.clamp(0, total - 1);
-      final keptTitle = (existing != null && existing.hasEverRead) ? mappedProgress.title : parsed.chapters.first.title;
-      final keptOffset =
-          (existing != null && existing.hasEverRead && keptIndex == existing.currentChapterIndex)
-              ? existing.currentCharOffset
-              : 0;
-
       final resolvedTitle = (preserveExistingMeta && existing != null) ? existing.title : parsed.title;
       final resolvedAuthor = (preserveExistingMeta && existing != null)
           ? existing.author
@@ -272,9 +279,11 @@ class LocalImportService {
             bookUrl: Value('local://$bookId'),
             tocUrl: Value('local://$bookId/toc'),
             totalChapters: Value(total),
-            currentChapterIndex: Value(keptIndex),
-            currentChapterTitle: Value(keptTitle),
-            currentCharOffset: Value(keptOffset),
+            currentChapterIndex: Value(existing?.hasEverRead == true ? existing!.currentChapterIndex : 0),
+            currentChapterTitle: Value(
+              existing?.hasEverRead == true ? existing!.currentChapterTitle : parsed.chapters.first.title,
+            ),
+            currentCharOffset: Value(existing?.hasEverRead == true ? existing!.currentCharOffset : 0),
             hasEverRead: Value(existing?.hasEverRead ?? false),
             isPinned: Value(existing?.isPinned ?? false),
             isInShelf: const Value(true),
@@ -288,29 +297,18 @@ class LocalImportService {
       await (db.delete(db.chapters)..where((t) => t.bookId.equals(bookId))).go();
       await db.batch((b) => b.insertAll(db.chapters, chapterRows, mode: InsertMode.insertOrReplace));
 
-      if (existing != null && chapterPairs.isNotEmpty) {
-        await _remapBookmarksInTx(bookId, chapterPairs);
-        await db.remapBookAnnotationChapters(bookId: bookId, newChapters: chapterPairs);
+      if (existing != null && parsed.chapters.isNotEmpty) {
+        await LocalResplitRemapper.remapInTransaction(
+          db: db,
+          existing: existing,
+          oldSnapshots: oldSnapshots,
+          newChapters: parsed.chapters,
+          updatedAtMs: now.millisecondsSinceEpoch,
+        );
       }
     });
 
     return (await db.getBookById(bookId))!;
-  }
-
-  Future<void> _remapBookmarksInTx(String bookId, List<({int index, String title})> chapterPairs) async {
-    for (final bm in await db.getBookmarksByBook(bookId)) {
-      final mapped = resolveRemappedChapter(chapterPairs, bm.chapterTitle, bm.chapterIndex);
-      final shouldUpdateTitle = bm.chapterTitle.trim().isEmpty ||
-          (mapped.matched &&
-              normalizeChapterTitleSpaces(bm.chapterTitle) == normalizeChapterTitleSpaces(mapped.title) &&
-              bm.chapterTitle != mapped.title);
-      if (mapped.index != bm.chapterIndex || shouldUpdateTitle) {
-        await (db.update(db.bookmarks)..where((t) => t.id.equals(bm.id))).write(BookmarksCompanion(
-          chapterIndex: Value(mapped.index),
-          chapterTitle: shouldUpdateTitle ? Value(mapped.title) : const Value.absent(),
-        ));
-      }
-    }
   }
 
   static bool _looksLikeEpub(String fileName, List<int> bytes) {
