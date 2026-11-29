@@ -15,6 +15,7 @@
 | **M5** | `v1.0.1` | 已完成 | 24 项全量加固、v4 索引升级与 GitHub Release 应用内在线更新 | `78/78` 测试 · `0` analyze issues · `131` 文件最大 `348` 行 · K60 两轮零缺陷 |
 | **M6** | `v1.1.0` | 已完成 | 全局后台听书胶囊、双端系统媒控、轻量自定义字体与自适应双页排版 | `101/101` 测试 · `0` analyze issues · `145` 文件最大 `349` 行 · K60 两轮零缺陷 |
 | **M7** | `v1.2.0` | 已完成 | 划线批注与 Markdown 导出、书架分组/多选、心流统计、冷启动节流追更 | `135/135` 测试 · `0` analyze issues · `180` 文件最大 `348` 行 · K60 两轮零缺陷 |
+| **M8** | `v1.3.0` | 已完成 | 精美书摘图、跨书笔记 `/notes`、简繁与正文净化、EPUB 插图、TXT 自选分章与自定义封面、WebDAV 自动同步 | `176/176` 测试 · `0` analyze issues · `214` 文件最大 `348` 行 · K60 两轮零缺陷 |
 
 ---
 
@@ -116,3 +117,24 @@
   - 单元测试：`flutter test` **135/135**（`29` 个测试文件）全绿通过。
   - 正式签名 Android 产物：`app-release.apk`（`arm64-v8a`，`1.2.0+4`）体积 **29,747,443 字节**（29.7 MB），SHA-256：`198da9659746f35148b66a907696007d6cc199d66368e16ae070e834451d9593`，`apksigner` 证书指纹：`4d5632e3d50e16383185ff0555723321fa643aa25e6d5da60c44e68b98c92eea`。
   - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：两轮覆盖升级实测闭环零缺陷。首轮从 `v1.1.0 (3)` 直接 `adb install -r` 覆盖验证 DB `v4 -> v5` 无损热迁移（旧书/进度/心流时长/12 源完好），强杀冷启 **863ms**，实测冷启动静默追更节流、分组多选三层胶囊净空、`/stats` 热力图与柱图互动、三模式长按选词/音量键保护/4×3 划线批注/跨章跳转、`v2` 快照导出与《斗破苍穹》换源批注重映射，并排查记录 5 项改进问题；二轮升版 `1.2.0+4` 原位覆盖（冷启 **907ms**）专项复验 5 项统一修复全部达标（SAF 落盘纯粹 `.md` 后缀、暗色划线笔记当前章柔边与高对比度、`/stats` 离架「未知书籍」柔和提示拦截、同步页 `v2` 全范围文案、分页水滴手柄紧致不压字头），设置页展示 `v1.2.0 (4)` 实网校验「已是最新版本 (v1.2.0)」，`logcat` 全程零应用异常崩溃、无 Overflow 与 `SetInheritedOpacity`。
+
+### M8 — 书摘分享图、跨书笔记中心、简繁净化、EPUB 图文、TXT 自定义分章/封面与 WebDAV 自动同步 (`1.3.0+5` / `v1.3.0`)
+- **核心交付**：
+  - **双端宿主媒体与文件通道扩充（14 项调用 -> 17 项对齐）**：
+    - `HostBridge` 新增 `pickImageFile()`、`exportBinaryFile(...)` 与 `shareBinaryFile(...)`；Android 端新增 `NativeMediaHelper.kt`（SAF `image/*` 限流 `<= 25MB` 选图、`ACTION_CREATE_DOCUMENT` 二进制导出与 `cache/yuewei_shares/` `FileProvider` 分享）及 `MainActivity.kt` 三方互斥锁；iOS 端接入 `PhotosUI` `PHPickerViewController`、`UIDocumentPickerViewController` 导出与 `UIActivityViewController` 分享（含 iPad `popoverPresentationController` 锚点配置）。
+  - **精美书摘分享卡片与跨书笔记中心 (`/notes`)**：
+    - 新增 `QuoteCardTemplate`（宣纸墨韵 / 暮色暖珀 / 林间青苔 / 极夜星芒 4 套纸感意境模板）与 `QuoteCardPreviewSheet`（`RepaintBoundary` `pixelRatio: 3.0` 离屏抓取 PNG 导出与系统分享），无缝衔接阅读器选区悬浮条与批注详情卡。
+    - `AnnotationDaoExt` 新增 `watchAllAnnotationsWithBook` / `getAllAnnotationsWithBook`，`AnnotationMarkdownExporter` 新增 `exportMultiBook` 多书汇总导出；新增 `/notes` 路由与 `AllNotesPage`（支持实时搜词、4 色过滤、跳回在架书籍正文精确定位、离架「离架藏书」徽标与温和拦截、软删除撤销及 `.md` 全量导出），串联 `/stats` 顶部入口与设置页 `SettingsRealtimeStatsRow` 引导卡片。
+  - **零偏移 1:1 简繁转换与非破坏性正文净化引擎**：
+    - 新增 `ChineseVariantTable` / `ChineseVariantConverter`（2,609 字 `s2t` + 2,912 字 `t2s`，保护 `[[yw_img:...]]` 图像协议零偏移且万字转换稳态 `< 1ms`）与 `PurgeRuleRepository` / `PurgeRuleEngine`（内置求票/网址/站点水印模板、ReDoS 安全静态校验、全局与单书作用域、非破坏性加载应用及 Sync `v2` 条级 LWW 无损合并），并接入 `ReaderTypographySheet` 与 `ReaderPurgeRulesSheet`。
+  - **EPUB 图文混排渲染、全屏赏图与 TXT 自定义分章/重分章及全站封面**：
+    - 新增 `ChapterMediaProtocol`（`[[yw_img:file|WxH|alt]]`）、`ImageDimensionProbe`、`ChapterAssetStore`（沙盒 `assets/` 目录）、`EpubIllustrationExtractor`（支持 `img[src]` 及 SVG `<image>` 并完整保留纯插图章节）、`ReaderImageCache`（LRU 上限 16 张 `ui.Image`）及 `ReaderImageViewerSheet`（`InteractiveViewer` 双指缩放）；单页、横屏双页（整图高度不足自动推入下一页不腰斩）与连续滚动三模式均支持高清插图渲染与点图放大，`TtsTextChunker` 自动跳过插图标记。
+    - 新增 `TxtSplitPreviewEngine`、`TxtSplitRuleSheet`、`ResplitTextCorpus` 与 `LocalResplitRemapper`，支持导入前/详情页预设与自定义正则分章预览（前 20 章）、按字数切分，并在同一事务内按全文字符与锚点智能重算阅读进度、书签与未删除批注偏移；书架长按抽屉与书籍详情页全站接入自定义更换/还原封面与 EPUB 重新解析插图。
+  - **WebDAV 无感自动同步调度**：
+    - 新增 `WebdavAutoSyncScheduler` 与 `SyncWebdavAutoSection`（默认关闭，冷启动 6 秒延迟合并拉取 + 阅读器退出 1.5 秒防抖 pre-merge 上传、`5/15/30/60 分钟` 冷却节流、仅 Wi-Fi 开关与互斥锁保护），并在 `YueweiApp` 与 `ReaderPage` 生命周期安全接入。
+- **实测门禁与构建指标**：
+  - 代码体积门禁：`lib/` 与 `test/` 共 **214 个**非生成 `.dart` 文件，**100% 严格 `<= 350` 行**（单文件最大 **348 行**，累计 **52,142 行**）。
+  - 静态分析：`flutter analyze` **0 issues**；`swiftc -parse ios/Runner/AppDelegate.swift` 与 `plutil -lint ios/Runner/Info.plist` 通过。
+  - 单元测试：`flutter test` **176/176**（`38` 个测试文件）全绿通过。
+  - 正式签名 Android 产物：`app-release.apk`（`arm64-v8a`，`1.3.0+5`）体积 **30,142,423 字节**（30.1 MB），SHA-256：`9f488d458e5187eea66b0519d3630035356e7740f501d3983bc8ed139011e997`，`apksigner` 证书指纹：`4d5632e3d50e16383185ff0555723321fa643aa25e6d5da60c44e68b98c92eea`。
+  - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：两轮覆盖升级实测闭环零缺陷。首轮从 `v1.2.0 (4)` 直接覆盖升级（冷启 **886ms**），全链路实测简繁零偏移、ReDoS 拦阻、仅本书净化非破坏性恢复、书摘图 4 模板 SAF 导出 PNG（`173,680 字节`）与系统分享、`/notes` 搜索/过滤/跨书导出 `.md` 与跳回定位、EPUB 单页/横屏双页整图推页/连续滚动/全屏缩放赏图/TTS 跳图、TXT 自定义分章/重分章与全站换肤封面，排查记录 1 项 P1（TXT 重分章批注偏移未随全文重算）与 3 项 P2 体验样式问题；二轮升版 `1.3.0+5` 原位覆盖（冷启 **696ms**）专项复验 4 项统一修复全部达标（TXT 6 章合并 1 节再切回 6 章往返高亮「袅袅」与书签进度 100% 精准无偏移、WebDAV 提示条浅底对比度锐利单行与子开关灰显禁用、`TxtSplitRuleSheet` `ChoiceChip` 勾选色与高亮边框修复、`/notes` 撤销条取消虚假悬空净空），设置页展示 `v1.3.0 (5)`，`logcat` 全程零应用异常崩溃、零 Overflow 与零 `SetInheritedOpacity`。
