@@ -14,17 +14,17 @@ import 'reader_typography_sliders.dart';
 
 /// 阅读器排版设置底部抽屉（字号 + 阅读字体 + 行距 + 简繁与净化 + 精细排版 + 5 模式翻页 + 5 款纸感色板）
 class ReaderTypographySheet extends ConsumerWidget {
-  const ReaderTypographySheet({super.key, this.bookId, this.bookTitle});
+  const ReaderTypographySheet({super.key, this.bookId, this.currentBookId, this.bookTitle});
 
-  final String? bookId, bookTitle;
+  final String? bookId, currentBookId, bookTitle;
 
-  static Future<void> show(BuildContext context, {String? bookId, String? bookTitle}) =>
+  static Future<void> show(BuildContext context, {String? bookId, String? currentBookId, String? bookTitle}) =>
       SoftBottomSheet.show(
         context,
         title: '排版与纸感设置',
         headerIcon: Icons.text_fields_rounded,
         maxHeightFactor: 0.78,
-        builder: (_) => ReaderTypographySheet(bookId: bookId, bookTitle: bookTitle),
+        builder: (_) => ReaderTypographySheet(bookId: bookId ?? currentBookId, bookTitle: bookTitle),
       );
 
   static String _resolveFontLabel(
@@ -224,7 +224,7 @@ class ReaderTypographySheet extends ConsumerWidget {
             borderRadius: BorderRadius.circular(SoftRadius.subCard),
             child: InkWell(
               borderRadius: BorderRadius.circular(SoftRadius.subCard),
-              onTap: () => ReaderPurgeRulesSheet.show(context, bookId: bookId, bookTitle: bookTitle),
+              onTap: () => ReaderPurgeRulesSheet.show(context, bookId: bookId ?? currentBookId, bookTitle: bookTitle),
               child: Container(
                 constraints: const BoxConstraints(minHeight: 48.0),
                 padding: const EdgeInsets.symmetric(horizontal: SoftSpacing.md, vertical: 12.0),

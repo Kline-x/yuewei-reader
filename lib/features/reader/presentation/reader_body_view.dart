@@ -36,6 +36,7 @@ class ReaderBodyView extends StatelessWidget {
     required this.totalChapters,
     required this.chapterTitles,
     required this.bookTitle,
+    this.bookAuthor = '',
     required this.chapterTitle,
     required this.inShelf,
     this.isBookmarked = false,
@@ -105,7 +106,7 @@ class ReaderBodyView extends StatelessWidget {
   final int chapterIndex;
   final int totalChapters;
   final List<String> chapterTitles;
-  final String bookTitle, bookId;
+  final String bookTitle, bookAuthor, bookId;
   final String chapterTitle;
   final bool inShelf;
   final bool isBookmarked;
@@ -221,6 +222,9 @@ class ReaderBodyView extends StatelessWidget {
             onWriteNote: onWriteSelectionNote ?? () {},
             onCopyQuote: onCopySelection ?? () {},
             onCancel: onClearSelection ?? () {},
+            bookTitle: bookTitle,
+            bookAuthor: bookAuthor,
+            fontFamily: config.fontFamily,
           ),
         if (!menuVisible &&
             !hasSel &&

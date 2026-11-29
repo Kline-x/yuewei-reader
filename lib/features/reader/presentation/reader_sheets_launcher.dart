@@ -173,8 +173,17 @@ class ReaderSheetsLauncher {
   static Future<void> openTypographySheet({
     required BuildContext context,
     required Future<void> Function(Future<void> Function() task) runWithGuard,
+    String? bookId,
+    String? currentBookId,
+    String? bookTitle,
   }) {
-    return runWithGuard(() => ReaderTypographySheet.show(context));
+    return runWithGuard(
+      () => ReaderTypographySheet.show(
+        context,
+        bookId: bookId ?? currentBookId,
+        bookTitle: bookTitle,
+      ),
+    );
   }
 
   static Future<void> openTtsControlSheet({
@@ -191,11 +200,21 @@ class ReaderSheetsLauncher {
     required ReaderAnnotationController controller,
     required Annotation annotation,
     required Future<void> Function(Future<void> Function() task) runWithGuard,
+    String bookTitle = '',
+    String bookAuthor = '',
+    String? fontFamily,
   }) {
     return runWithGuard(() async {
       controller.setEditorOpen(true);
       try {
-        await ReaderAnnotationDetailSheet.show(context, db: db, annotation: annotation);
+        await ReaderAnnotationDetailSheet.show(
+          context,
+          db: db,
+          annotation: annotation,
+          bookTitle: bookTitle,
+          bookAuthor: bookAuthor,
+          fontFamily: fontFamily,
+        );
       } finally {
         controller.setEditorOpen(false);
       }

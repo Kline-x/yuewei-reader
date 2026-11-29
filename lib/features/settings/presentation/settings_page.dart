@@ -141,6 +141,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             SettingsRealtimeStatsRow(
               db: db,
               onTapStats: () => context.push('/stats'),
+              onTapNotes: () => context.push('/notes'),
             ),
             const SizedBox(height: SoftSpacing.xl),
             const SettingsSectionHeader(title: '全局主题与意境'),
