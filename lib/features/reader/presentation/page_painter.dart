@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../../../core/database/app_database.dart';
 import '../engine/page_models.dart';
+import '../engine/reader_image_layout.dart';
 import '../engine/typography_engine.dart';
 import 'reader_annotation_painter.dart';
 
@@ -15,6 +16,8 @@ class PagePainter extends CustomPainter {
     required this.config,
     required this.theme,
     this.annotations = const [],
+    this.resolvedImages = const {},
+    this.bookId,
   });
 
   final TypedPage page;
@@ -24,8 +27,10 @@ class PagePainter extends CustomPainter {
   final TypographyConfig config;
   final ReaderPaperTheme theme;
   final List<Annotation> annotations;
+  final Map<String, ui.Image> resolvedImages;
+  final String? bookId;
 
-  /// 将整页正文、页眉、页脚与批注划线 1:1 绘制到任意 Canvas（用于实时渲染与 ui.Picture 离屏录制）
+  /// 将整页正文、插图、页眉、页脚与批注划线 1:1 绘制到任意 Canvas（用于实时渲染与 ui.Picture 离屏录制）
   static void drawPage(
     Canvas canvas,
     Size size, {
@@ -37,6 +42,8 @@ class PagePainter extends CustomPainter {
     required ReaderPaperTheme theme,
     bool drawBackground = true,
     List<Annotation> annotations = const [],
+    Map<String, ui.Image> resolvedImages = const {},
+    String? bookId,
   }) {
     if (drawBackground) {
       final bgPaint = Paint()..color = theme.background;
@@ -87,6 +94,31 @@ class PagePainter extends CustomPainter {
     final bodyStyle = TypographyEngine.bodyStyle(config, theme.textColor);
     final hasAnns = annotations.isNotEmpty;
     for (final line in page.lines) {
+      if (line.isImage && line.imageToken != null) {
+        final token = line.imageToken!;
+        final imgRect = ReaderImageLayout.resolveLineImageRect(
+          line: line,
+          originX: config.horizontalPadding,
+          topY: currentY,
+          config: config,
+        );
+        final img = ReaderImageLayout.lookupResolvedImage(
+          resolvedImages,
+          assetName: token.assetName,
+          bookId: bookId,
+        );
+        ReaderImageLayout.drawPageImageBlock(
+          canvas,
+          rect: imgRect,
+          token: token,
+          theme: theme,
+          image: img,
+        );
+        currentY += ReaderImageLayout.effectiveLineHeight(line, config);
+        if (line.isLastLineOfPara) currentY += config.paragraphGap;
+        continue;
+      }
+
       final lineTp = TextPainter(
         text: TextSpan(text: line.text, style: bodyStyle),
         textDirection: TextDirection.ltr,
@@ -172,6 +204,8 @@ class PagePainter extends CustomPainter {
       config: config,
       theme: theme,
       annotations: annotations,
+      resolvedImages: resolvedImages,
+      bookId: bookId,
     );
   }
 
@@ -183,6 +217,8 @@ class PagePainter extends CustomPainter {
         oldDelegate.bookTitle != bookTitle ||
         oldDelegate.config != config ||
         oldDelegate.theme.id != theme.id ||
+        oldDelegate.bookId != bookId ||
+        !identical(oldDelegate.resolvedImages, resolvedImages) ||
         !ReaderAnnotationPainter.sameAnnotations(
           oldDelegate.annotations,
           annotations,

@@ -2,6 +2,10 @@ import 'dart:collection';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/database/app_database.dart';
+import '../domain/chinese_variant_converter.dart';
+import '../domain/purge_rule_engine.dart';
+import '../domain/purge_rule_repository.dart';
+import '../presentation/reader_settings_provider.dart';
 import 'content_pipeline.dart';
 
 /// 阅读器章节内容加载、内存 LRU 缓存与邻居预取协调器
@@ -28,7 +32,7 @@ class ReaderChapterLoader {
     return hit;
   }
 
-  /// 清理整本书的内存段落缓存（用于切换书源后防旧源串章）
+  /// 清理整本书的内存段落缓存（用于切换书源、繁简切换或净化规则变更后防旧态残留）
   void invalidateBook(String bookId) {
     final prefix = '${bookId}_';
     _memCache.removeWhere((k, _) => k.startsWith(prefix));
@@ -44,7 +48,25 @@ class ReaderChapterLoader {
     }
   }
 
-  /// 读取章节正文：内存 LRU -> 磁盘冷缓存 -> 在线抓包清洗落盘
+  Future<List<String>> _applyReadTransforms(
+    WidgetRef ref,
+    String bookId,
+    List<String> rawParagraphs,
+  ) async {
+    if (rawParagraphs.isEmpty) return rawParagraphs;
+    final db = ref.read(appDatabaseProvider);
+    final rules = await PurgeRuleRepository(db: db).loadActiveRules(bookId: bookId);
+    final notifier = ref.read(readerSettingsProvider.notifier);
+    final variant = notifier.hasResolvedVariant
+        ? ref.read(readerSettingsProvider).chineseVariant
+        : ChineseVariantMode.fromName(
+            await db.getPreference(kPrefChineseVariantMode),
+          );
+    final purged = PurgeRuleEngine.apply(rawParagraphs, rules, bookId: bookId);
+    return ChineseVariantConverter.convertParagraphs(purged, variant);
+  }
+
+  /// 读取章节正文：内存 LRU -> 磁盘冷缓存 -> 在线抓包清洗落盘（仅对内存返回态非破坏性应用净化与简繁）
   Future<List<String>> loadChapterParagraphs({
     required WidgetRef ref,
     required Book book,
@@ -57,8 +79,9 @@ class ReaderChapterLoader {
     final cached = await fileStore.readChapter(book.id, chapter.chapterIndex);
     if (cached != null) {
       final parsed = pipeline.parseCachedText(cached);
-      _putMemory(book.id, chapter.chapterIndex, parsed);
-      return parsed;
+      final transformed = await _applyReadTransforms(ref, book.id, parsed);
+      _putMemory(book.id, chapter.chapterIndex, transformed);
+      return transformed;
     }
 
     final rule = await ref.read(sourceRepositoryProvider).getRuleById(book.sourceId);
@@ -78,7 +101,6 @@ class ReaderChapterLoader {
           latestBook.bookUrl != book.bookUrl) {
         return const [];
       }
-      _putMemory(book.id, chapter.chapterIndex, paragraphs);
       final bytes = await fileStore.writeChapter(
         book.id,
         chapter.chapterIndex,
@@ -97,6 +119,9 @@ class ReaderChapterLoader {
         isCached: true,
         cachedBytes: bytes,
       );
+      final transformed = await _applyReadTransforms(ref, book.id, paragraphs);
+      _putMemory(book.id, chapter.chapterIndex, transformed);
+      return transformed;
     }
     return paragraphs;
   }

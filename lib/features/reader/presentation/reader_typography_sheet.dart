@@ -4,25 +4,28 @@ import 'package:go_router/go_router.dart';
 import '../../../design_system/components/soft_bottom_sheet.dart';
 import '../../../design_system/tokens/soft_metrics.dart';
 import '../../../design_system/tokens/soft_tokens.dart';
+import '../domain/chinese_variant_converter.dart';
 import '../engine/page_models.dart';
 import '../fonts/custom_font_manager.dart';
 import 'reader_font_sheet.dart';
+import 'reader_purge_rules_sheet.dart';
 import 'reader_settings_provider.dart';
 import 'reader_typography_sliders.dart';
 
-/// 阅读器排版设置底部抽屉（字号 + 阅读字体 + 行距 + 精细排版 + 5 模式翻页 + 5 款纸感色板）
+/// 阅读器排版设置底部抽屉（字号 + 阅读字体 + 行距 + 简繁与净化 + 精细排版 + 5 模式翻页 + 5 款纸感色板）
 class ReaderTypographySheet extends ConsumerWidget {
-  const ReaderTypographySheet({super.key});
+  const ReaderTypographySheet({super.key, this.bookId, this.bookTitle});
 
-  static Future<void> show(BuildContext context) {
-    return SoftBottomSheet.show(
-      context,
-      title: '排版与纸感设置',
-      headerIcon: Icons.text_fields_rounded,
-      maxHeightFactor: 0.78,
-      builder: (_) => const ReaderTypographySheet(),
-    );
-  }
+  final String? bookId, bookTitle;
+
+  static Future<void> show(BuildContext context, {String? bookId, String? bookTitle}) =>
+      SoftBottomSheet.show(
+        context,
+        title: '排版与纸感设置',
+        headerIcon: Icons.text_fields_rounded,
+        maxHeightFactor: 0.78,
+        builder: (_) => ReaderTypographySheet(bookId: bookId, bookTitle: bookTitle),
+      );
 
   static String _resolveFontLabel(
     String? fontFamily,
@@ -56,12 +59,7 @@ class ReaderTypographySheet extends ConsumerWidget {
     final fontLabel = _resolveFontLabel(settings.fontFamily, fonts);
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(
-        SoftSpacing.xl,
-        SoftSpacing.lg,
-        SoftSpacing.xl,
-        SoftSpacing.xxl,
-      ),
+      padding: const EdgeInsets.fromLTRB(SoftSpacing.xl, SoftSpacing.lg, SoftSpacing.xl, SoftSpacing.xxl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -196,6 +194,55 @@ class ReaderTypographySheet extends ConsumerWidget {
                 ),
               );
             }).toList(),
+          ),
+          const SizedBox(height: SoftSpacing.lg),
+
+          // 3.5 繁简实时转换与正文净化规则
+          Text('简繁转换', style: SoftTypography.caption.copyWith(color: tokens.textSecondary)),
+          const SizedBox(height: SoftSpacing.sm),
+          Row(
+            children: ChineseVariantMode.values.asMap().entries.map((entry) {
+              final mode = entry.value;
+              final isLast = entry.key == ChineseVariantMode.values.length - 1;
+              return Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(right: isLast ? 0.0 : 8.0),
+                  child: TypographyChoicePill(
+                    key: Key('typo_variant_${mode.name}'),
+                    label: mode.label,
+                    selected: settings.chineseVariant == mode,
+                    onTap: () => notifier.setChineseVariant(mode),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: SoftSpacing.md),
+          Material(
+            key: const Key('typo_purge_rules_entry_row'),
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(SoftRadius.subCard),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(SoftRadius.subCard),
+              onTap: () => ReaderPurgeRulesSheet.show(context, bookId: bookId, bookTitle: bookTitle),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 48.0),
+                padding: const EdgeInsets.symmetric(horizontal: SoftSpacing.md, vertical: 12.0),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(SoftRadius.subCard),
+                  border: Border.all(color: tokens.borderSubtle, width: 0.8),
+                ),
+                child: Row(children: [
+                  Icon(Icons.cleaning_services_outlined, size: 18.0, color: tokens.accent),
+                  const SizedBox(width: 8.0),
+                  Text('正文净化规则', style: SoftTypography.body.copyWith(color: tokens.textPrimary, fontWeight: FontWeight.w600)),
+                  const Spacer(),
+                  Text('管理过滤', style: SoftTypography.caption.copyWith(color: tokens.textSecondary)),
+                  const SizedBox(width: 4.0),
+                  Icon(Icons.chevron_right_rounded, size: 18.0, color: tokens.textTertiary),
+                ]),
+              ),
+            ),
           ),
           const SizedBox(height: SoftSpacing.lg),
 

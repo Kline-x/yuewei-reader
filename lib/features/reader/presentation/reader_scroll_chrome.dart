@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/storage/chapter_file_store.dart';
 import '../domain/chapter_offset_mapper.dart';
+import '../engine/chapter_media_protocol.dart';
 import '../engine/page_models.dart';
+import '../engine/reader_image_layout.dart';
 import '../engine/reader_page_slot.dart';
 import '../engine/reader_scroll_layout.dart';
 import 'reader_annotation_painter.dart';
+import 'reader_image_viewer_sheet.dart';
 
 /// 「上下」滚动模式顶部吸顶页眉：状态栏至小标题区域 100% 纯底色实遮挡，下方短羽化渐隐杜绝透字重影
 class ReaderScrollTopHeader extends StatelessWidget {
@@ -218,6 +222,9 @@ class ReaderScrollMetrics {
     List<Annotation> annotations = const [],
     ({int start, int end})? activeSelectionRange,
     TextScaler textScaler = TextScaler.noScaling,
+    String bookId = '',
+    ChapterFileStore? fileStore,
+    ValueChanged<ChapterImageToken>? onTapImage,
   }) {
     final hPad = EdgeInsets.symmetric(horizontal: config.horizontalPadding);
     final starts = ChapterOffsetMapper.paragraphStartOffsets(block.paragraphs);
@@ -262,6 +269,18 @@ class ReaderScrollMetrics {
           itemExtentBuilder: (i, _) => layout.itemExtents[i],
           itemBuilder: (_, i) {
             final para = block.paragraphs[i];
+            final imageToken = ReaderImageLayout.tryParseToken(para);
+            if (imageToken != null) {
+              final imgSize = ReaderImageLayout.measureImageSize(imageToken, config);
+              return Padding(
+                padding: EdgeInsets.only(bottom: config.paragraphGap),
+                child: ReaderScrollImageTile(
+                  bookId: bookId, token: imageToken, displaySize: imgSize,
+                  theme: theme, fileStore: fileStore,
+                  onTap: onTapImage == null ? null : () => onTapImage(imageToken),
+                ),
+              );
+            }
             final pStart = starts[i];
             final pEnd = pStart + para.length;
             final paraAnns = annotations.isEmpty

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/storage/chapter_file_store.dart';
+import '../engine/chapter_media_protocol.dart';
 import '../engine/page_models.dart';
 import '../engine/reader_page_slot.dart';
 import '../engine/reader_scroll_layout.dart';
@@ -31,10 +33,11 @@ class ReaderContinuousScrollView extends StatefulWidget {
     this.onTapAnnotation,
     this.onClearSelection,
     this.onViewportChanged,
+    this.bookId = '', this.fileStore, this.onTapImage,
   });
 
   final List<ChapterBlock> blocks;
-  final String bookTitle;
+  final String bookTitle, bookId;
   final int initialCharOffset;
   final ScrollJumpCommand scrollJumpCommand;
   final TypographyConfig config;
@@ -47,6 +50,8 @@ class ReaderContinuousScrollView extends StatefulWidget {
   final void Function(int chapterIndex, int charOffset)? onLongPressAt;
   final ValueChanged<Annotation>? onTapAnnotation;
   final VoidCallback? onClearSelection, onViewportChanged;
+  final ChapterFileStore? fileStore;
+  final ValueChanged<ChapterImageToken>? onTapImage;
 
   @override
   State<ReaderContinuousScrollView> createState() => ReaderContinuousScrollViewState();
@@ -313,6 +318,13 @@ class ReaderContinuousScrollViewState extends State<ReaderContinuousScrollView> 
                       ? (start: activeSel.start, end: activeSel.end)
                       : null,
                   textScaler: _lastScaler,
+                  bookId: widget.bookId, fileStore: widget.fileStore,
+                  onTapImage: widget.onTapImage == null
+                      ? null
+                      : (token) {
+                          if (widget.activeSelection != null) { widget.onClearSelection?.call(); return; }
+                          widget.onTapImage!(token);
+                        },
                 ),
               ReaderScrollMetrics.buildBottomHintSliver(config: widget.config, theme: widget.theme, hasNextChapter: widget.hasNextChapter),
             ],

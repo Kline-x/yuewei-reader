@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'page_models.dart';
+import 'reader_image_layout.dart';
 import 'reader_page_slot.dart';
 import 'typography_engine.dart';
 
@@ -63,9 +64,16 @@ class ReaderScrollLayout {
 
     for (final para in block.paragraphs) {
       paraTopOffsets.add(cursorY);
-      bodyTp.text = TextSpan(text: para, style: bodyStyle);
-      bodyTp.layout(maxWidth: config.contentWidth);
-      final extent = bodyTp.height.ceilToDouble() + config.paragraphGap + 1.0;
+      final imageToken = ReaderImageLayout.tryParseToken(para);
+      final double extent;
+      if (imageToken != null) {
+        final imgSize = ReaderImageLayout.measureImageSize(imageToken, config);
+        extent = imgSize.height + config.paragraphGap;
+      } else {
+        bodyTp.text = TextSpan(text: para, style: bodyStyle);
+        bodyTp.layout(maxWidth: config.contentWidth);
+        extent = bodyTp.height.ceilToDouble() + config.paragraphGap + 1.0;
+      }
       itemExtents.add(extent);
       cursorY += extent;
     }

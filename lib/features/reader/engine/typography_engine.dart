@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'page_models.dart';
+import 'reader_image_layout.dart';
 
 /// 出版级纯度量 CJK 排版引擎（严禁篡改原文文本；按字素簇断行保护生僻字与 Emoji；真二分查找锚点）
 class TypographyEngine {
@@ -122,11 +123,12 @@ class TypographyEngine {
 
       while (cursor < allLines.length) {
         final line = allLines[cursor];
-        final lineHeight = config.lineHeight +
-            (line.isLastLineOfPara ? config.paragraphGap : 0.0);
+        final baseH = ReaderImageLayout.effectiveLineHeight(line, config);
+        final lineHeight =
+            baseH + (line.isLastLineOfPara ? config.paragraphGap : 0.0);
 
-        // 即使只有一行的超窄视图也至少保证放下一行防止死循环
-        if (pageLines.isNotEmpty && usedHeight + config.lineHeight > config.contentHeight) {
+        // 即使只有一行的超窄视图也至少保证放下一行防止死循环；整图剩余空间不足时整体推入下一页
+        if (pageLines.isNotEmpty && usedHeight + baseH > config.contentHeight) {
           break;
         }
         pageLines.add(line);
@@ -198,6 +200,18 @@ class TypographyEngine {
 
     for (var pIdx = 0; pIdx < paragraphs.length; pIdx++) {
       final para = paragraphs[pIdx];
+      final imgToken = ReaderImageLayout.tryParseToken(para);
+      if (imgToken != null) {
+        final imgSize = ReaderImageLayout.measureImageSize(imgToken, config);
+        result.add(TypedLine(
+          text: para, paragraphIndex: pIdx,
+          charStart: globalOffset, charEnd: globalOffset + para.length,
+          isFirstLineOfPara: true, isLastLineOfPara: true,
+          imageToken: imgToken, blockHeight: imgSize.height,
+        ));
+        globalOffset += para.length + 1;
+        continue;
+      }
       final clusters = para.characters.toList();
       if (clusters.isEmpty) continue;
 

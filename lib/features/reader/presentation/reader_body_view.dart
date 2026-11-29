@@ -1,8 +1,11 @@
+import 'dart:ui' as ui show Image;
 import 'package:flutter/material.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/storage/chapter_file_store.dart';
 import '../../../design_system/components/empty_error_view.dart';
 import '../../tts/tts_control_sheet.dart';
 import '../domain/annotation_styles.dart';
+import '../engine/chapter_media_protocol.dart';
 import '../engine/page_models.dart';
 import '../engine/reader_page_slot.dart';
 import 'reader_annotation_controller.dart';
@@ -76,6 +79,12 @@ class ReaderBodyView extends StatelessWidget {
     this.onQuickHighlight,
     this.onWriteSelectionNote,
     this.onCopySelection,
+    this.bookId = '',
+    this.fileStore,
+    this.resolvedImages = const {},
+    this.imageCacheVersion = 0,
+    this.onTryTapImage,
+    this.onTapScrollImage,
   });
 
   final GlobalKey<ReaderPagerViewsState> pagerKey;
@@ -83,7 +92,7 @@ class ReaderBodyView extends StatelessWidget {
   final String? errorMsg;
   final bool menuVisible;
   final PageTurnMode turnMode;
-  final int initialCharOffset;
+  final int initialCharOffset, imageCacheVersion;
   final ScrollJumpCommand scrollJumpCommand;
   final ReaderPaperTheme paper;
   final TypographyConfig config;
@@ -96,7 +105,7 @@ class ReaderBodyView extends StatelessWidget {
   final int chapterIndex;
   final int totalChapters;
   final List<String> chapterTitles;
-  final String bookTitle;
+  final String bookTitle, bookId;
   final String chapterTitle;
   final bool inShelf;
   final bool isBookmarked;
@@ -129,7 +138,7 @@ class ReaderBodyView extends StatelessWidget {
   final AnnotationColor activeAnnotationColor;
   final AnnotationStyle activeAnnotationStyle;
   final ValueChanged<Offset>? onLongPressPage;
-  final bool Function(Offset localPos)? onTryTapAnnotation;
+  final bool Function(Offset localPos)? onTryTapAnnotation, onTryTapImage;
   final void Function(int chapterIndex, int charOffset)? onLongPressScrollAt;
   final ValueChanged<Annotation>? onTapScrollAnnotation;
   final VoidCallback? onClearSelection, onScrollViewportChanged;
@@ -137,6 +146,9 @@ class ReaderBodyView extends StatelessWidget {
   final ValueChanged<AnnotationStyle>? onSelectAnnotationStyle;
   final ValueChanged<AnnotationColor>? onQuickHighlight;
   final VoidCallback? onWriteSelectionNote, onCopySelection;
+  final ChapterFileStore? fileStore;
+  final Map<String, ui.Image> resolvedImages;
+  final ValueChanged<ChapterImageToken>? onTapScrollImage;
 
   @override
   Widget build(BuildContext context) {
@@ -181,6 +193,12 @@ class ReaderBodyView extends StatelessWidget {
             onTapScrollAnnotation: onTapScrollAnnotation,
             onClearSelection: onClearSelection,
             onScrollViewportChanged: onScrollViewportChanged,
+            bookId: bookId,
+            fileStore: fileStore,
+            resolvedImages: resolvedImages,
+            imageCacheVersion: imageCacheVersion,
+            onTryTapImage: onTryTapImage,
+            onTapScrollImage: onTapScrollImage,
           ),
         if (!menuVisible &&
             hasSel &&

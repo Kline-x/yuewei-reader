@@ -1,5 +1,8 @@
+import 'dart:ui' as ui show Image;
 import 'package:flutter/material.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/storage/chapter_file_store.dart';
+import '../engine/chapter_media_protocol.dart';
 import '../engine/page_models.dart';
 import '../engine/reader_page_slot.dart';
 import '../engine/reader_turn_gesture_math.dart';
@@ -39,11 +42,13 @@ class ReaderPagerViews extends StatefulWidget {
     this.onTapScrollAnnotation,
     this.onClearSelection,
     this.onScrollViewportChanged,
+    this.bookId = '', this.fileStore, this.resolvedImages = const {},
+    this.imageCacheVersion = 0, this.onTryTapImage, this.onTapScrollImage,
   });
 
   final PageTurnMode turnMode;
-  final String bookTitle;
-  final int initialCharOffset;
+  final String bookTitle, bookId;
+  final int initialCharOffset, imageCacheVersion;
   final ScrollJumpCommand scrollJumpCommand;
   final PageRenderItem currentItem;
   final PageRenderItem? prevItem, nextItem;
@@ -57,10 +62,13 @@ class ReaderPagerViews extends StatefulWidget {
   final Map<int, List<Annotation>> annotationsByChapter;
   final ({int chapterIndex, int start, int end})? activeScrollSelection;
   final ValueChanged<Offset>? onLongPressPage;
-  final bool Function(Offset localPos)? onTryTapAnnotation;
+  final bool Function(Offset localPos)? onTryTapAnnotation, onTryTapImage;
   final void Function(int chapterIndex, int charOffset)? onLongPressScrollAt;
   final ValueChanged<Annotation>? onTapScrollAnnotation;
   final VoidCallback? onClearSelection, onScrollViewportChanged;
+  final ChapterFileStore? fileStore;
+  final Map<String, ui.Image> resolvedImages;
+  final ValueChanged<ChapterImageToken>? onTapScrollImage;
 
   @override
   State<ReaderPagerViews> createState() => ReaderPagerViewsState();
@@ -105,7 +113,8 @@ class ReaderPagerViewsState extends State<ReaderPagerViews>
       _resetGestureState();
       if (widget.turnMode == PageTurnMode.scroll) clearPictureCache();
     }
-    if (oldWidget.theme.id != widget.theme.id || oldWidget.config != widget.config || dualChanged) {
+    if (oldWidget.theme.id != widget.theme.id || oldWidget.config != widget.config || dualChanged ||
+        oldWidget.imageCacheVersion != widget.imageCacheVersion) {
       clearPictureCache();
     }
   }
@@ -205,6 +214,7 @@ class ReaderPagerViewsState extends State<ReaderPagerViews>
       return;
     }
     if (widget.onTryTapAnnotation?.call(details.localPosition) == true) return;
+    if (widget.onTryTapImage?.call(details.localPosition) == true) return;
     final w = _viewportSize.width;
     final x = details.localPosition.dx;
     if (x < w * 0.30) {
@@ -298,6 +308,7 @@ class ReaderPagerViewsState extends State<ReaderPagerViews>
         annotationsByChapter: widget.annotationsByChapter, activeSelection: widget.activeScrollSelection,
         onLongPressAt: widget.onLongPressScrollAt, onTapAnnotation: widget.onTapScrollAnnotation,
         onClearSelection: widget.onClearSelection, onViewportChanged: widget.onScrollViewportChanged,
+        bookId: widget.bookId, fileStore: widget.fileStore, onTapImage: widget.onTapScrollImage,
       );
     }
     final size = _viewportSize;
@@ -317,6 +328,8 @@ class ReaderPagerViewsState extends State<ReaderPagerViews>
             activeDirection: _activeDirection, linearProgress: _linearProgress,
             curlTouch: _curlTouch, curlCorner: _curlCorner,
             annotationsByChapter: widget.annotationsByChapter,
+            resolvedImages: widget.resolvedImages, bookId: widget.bookId,
+            imageCacheVersion: widget.imageCacheVersion,
           ),
         ),
       ),
