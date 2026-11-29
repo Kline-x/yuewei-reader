@@ -9,6 +9,7 @@ import '../../../core/database/bookmark_dao.dart';
 import '../../../core/platform/host_bridge.dart';
 import '../../../core/storage/chapter_file_store.dart';
 import '../../../design_system/feedback/app_feedback.dart';
+import '../../sync/webdav_auto_sync_scheduler.dart';
 import '../../tts/tts_controller.dart';
 import '../domain/annotation_styles.dart';
 import '../engine/chapter_media_protocol.dart';
@@ -24,7 +25,6 @@ import 'reader_settings_provider.dart';
 import 'reader_sheets_launcher.dart';
 import 'reader_text_hit_tester.dart';
 import 'reader_tts_binding.dart';
-import 'reader_typography_sheet.dart';
 
 part 'reader_page_body_builder.dart';
 
@@ -34,12 +34,14 @@ class ReaderPage extends ConsumerStatefulWidget {
     super.key,
     required this.bookId,
     this.initialChapterIndex,
+    this.initialCharOffset,
     this.bookTitle,
     this.bookAuthor,
   });
 
   final String bookId;
   final int? initialChapterIndex;
+  final int? initialCharOffset;
   final String? bookTitle;
   final String? bookAuthor;
 
@@ -53,10 +55,13 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   late final ReaderSessionController _session;
   late final ReaderAnnotationController _annCtrl;
   late final TtsController _ttsNotifier;
+  late final WebdavAutoSyncController _webdavAutoSync;
   late final Stream<List<Bookmark>> _bookmarksStream;
   late final Stream<List<Annotation>> _annotationsStream;
   late final ProviderSubscription<TtsState> _ttsSub;
   late final ProviderSubscription<ReaderSettingsState> _settingsSub;
+  late final ProviderSubscription<WebdavAutoSyncState> _webdavSyncSub;
+  WebdavAutoSyncState _webdavSyncState = const WebdavAutoSyncState();
   StreamSubscription<VolumeKeyEvent>? _volumeSub;
 
   bool _menuVisible = false, _sheetOpen = false;
@@ -69,6 +74,12 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _volumeSub = HostBridge.instance.volumeKeyStream.listen(_onVolumeKey);
     _ttsNotifier = ref.read(ttsControllerProvider.notifier);
+    _webdavAutoSync = ref.read(webdavAutoSyncControllerProvider.notifier);
+    _webdavSyncSub = ref.listenManual<WebdavAutoSyncState>(
+      webdavAutoSyncControllerProvider,
+      (_, next) => _webdavSyncState = next,
+      fireImmediately: true,
+    );
     final db = ref.read(appDatabaseProvider);
     _bookmarksStream = db.watchBookmarksByBook(widget.bookId);
     _annotationsStream = db.watchBookAnnotations(widget.bookId);
@@ -112,38 +123,12 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     unawaited(_bootstrapAndSyncTts());
   }
 
-  Future<void> _bootstrapAndSyncTts() async {
-    await _session.bootstrap(widget.initialChapterIndex);
-    if (!mounted) return;
-    final tts = ref.read(ttsControllerProvider);
-    if (!tts.isActive || tts.bookId != widget.bookId) return;
-    ReaderTtsBinding.attach(
-      owner: this,
-      tts: _ttsNotifier,
-      session: _session,
-      onLocate: (chIdx, offset) => _locateReader(chIdx, offset, animate: true),
-    );
-    final shouldFollowActiveTts = widget.initialChapterIndex == null ||
-        widget.initialChapterIndex == tts.chapterIndex;
-    if (shouldFollowActiveTts &&
-        _session.chapters.isNotEmpty &&
-        tts.paragraphs.isNotEmpty) {
-      final targetOffset = TtsController.charOffsetOfParagraph(
-        tts.paragraphs,
-        tts.paragraphIndex,
-      );
-      if (_session.chapterIndex != tts.chapterIndex ||
-          _session.charAnchorOffset != targetOffset) {
-        await _locateReader(tts.chapterIndex, targetOffset, animate: false);
-      }
-    }
-  }
-
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _ttsSub.close();
     _settingsSub.close();
+    _webdavSyncSub.close();
     // 退出阅读器仅脱离回调，若当前处于活跃听书态绝不调用 ttsStop，实现后台无缝续播
     _ttsNotifier.detachReader(this, deferStateNotify: true);
     _volumeSub?.cancel();
@@ -152,6 +137,14 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _annCtrl.dispose();
     _session.dispose();
+    // 仅在启用且已配置 WebDAV 时触发防抖同步，避免未配置环境下挂起无用 Timer
+    if (_webdavSyncState.enabled &&
+        _webdavSyncState.onReaderExit &&
+        _webdavSyncState.isConfigured) {
+      try {
+        _webdavAutoSync.notifyReaderExited();
+      } catch (_) {}
+    }
     super.dispose();
   }
 

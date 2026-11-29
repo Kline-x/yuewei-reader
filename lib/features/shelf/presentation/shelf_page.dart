@@ -113,6 +113,8 @@ class _ShelfPageState extends ConsumerState<ShelfPage> with WidgetsBindingObserv
     showShelfBookActionSheet(
       context,
       book: book,
+      db: ref.read(appDatabaseProvider),
+      fileStore: ref.read(chapterFileStoreProvider),
       onTogglePin: () async {
         await repo.togglePin(book.id, !book.isPinned);
         if (mounted) AppFeedback.showToast(context, book.isPinned ? '已取消置顶' : '已置顶《${book.title}》');

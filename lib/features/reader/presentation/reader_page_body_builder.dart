@@ -73,6 +73,7 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
       totalChapters: _session.chapters.length,
       chapterTitles: _session.chapterTitles,
       bookTitle: resolvedTitle,
+      bookAuthor: resolvedAuthor,
       bookId: widget.bookId,
       fileStore: ref.read(chapterFileStoreProvider),
       resolvedImages: _session.resolvedImages,
@@ -161,8 +162,12 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
         onSelectHit: _jumpToBookmarkOrHit, runWithGuard: _runWithSheetGuard,
       ),
       onToggleDark: () => ref.read(readerSettingsProvider.notifier).toggleDarkQuick(systemBrightness: systemBrightness),
-      onOpenTypography: () => _runWithSheetGuard(
-        () => ReaderTypographySheet.show(context, bookId: widget.bookId, bookTitle: resolvedTitle),
+      onOpenTypography: () => ReaderSheetsLauncher.openTypographySheet(
+        context: context,
+        runWithGuard: _runWithSheetGuard,
+        bookId: widget.bookId,
+        currentBookId: widget.bookId,
+        bookTitle: resolvedTitle,
       ),
     );
   }
@@ -251,7 +256,47 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
   Future<void> _openAnnotationDetail(Annotation ann) => ReaderSheetsLauncher.openAnnotationDetail(
         context: context, db: _session.db, controller: _annCtrl,
         annotation: ann, runWithGuard: _runWithSheetGuard,
+        bookTitle: _session.book?.title ?? widget.bookTitle ?? '',
+        bookAuthor: _session.book?.author ?? widget.bookAuthor ?? '',
+        fontFamily: ref.read(readerSettingsProvider).fontFamily,
       );
+
+  Future<void> _bootstrapAndSyncTts() async {
+    await _session.bootstrap(widget.initialChapterIndex);
+    if (!mounted) return;
+    final tts = ref.read(ttsControllerProvider);
+    final hasExplicitOffset = widget.initialCharOffset != null &&
+        _session.chapters.isNotEmpty &&
+        _session.errorMsg == null;
+    if (!tts.isActive || tts.bookId != widget.bookId) {
+      if (hasExplicitOffset) {
+        await _locateReader(_session.chapterIndex, widget.initialCharOffset!);
+      }
+      return;
+    }
+    ReaderTtsBinding.attach(
+      owner: this,
+      tts: _ttsNotifier,
+      session: _session,
+      onLocate: (chIdx, offset) => _locateReader(chIdx, offset, animate: true),
+    );
+    final shouldFollowActiveTts = widget.initialChapterIndex == null ||
+        widget.initialChapterIndex == tts.chapterIndex;
+    if (shouldFollowActiveTts &&
+        _session.chapters.isNotEmpty &&
+        tts.paragraphs.isNotEmpty) {
+      final targetOffset = TtsController.charOffsetOfParagraph(
+        tts.paragraphs,
+        tts.paragraphIndex,
+      );
+      if (_session.chapterIndex != tts.chapterIndex ||
+          _session.charAnchorOffset != targetOffset) {
+        await _locateReader(tts.chapterIndex, targetOffset, animate: false);
+      }
+    } else if (!shouldFollowActiveTts && hasExplicitOffset) {
+      await _locateReader(_session.chapterIndex, widget.initialCharOffset!);
+    }
+  }
 
   Future<void> _handleQuickHighlight(AnnotationColor color) async {
     final saved = await _annCtrl.saveCurrentSelection(color: color);

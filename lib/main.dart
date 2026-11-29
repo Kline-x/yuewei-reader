@@ -10,6 +10,7 @@ import 'core/platform/host_bridge.dart';
 import 'design_system/tokens/soft_tokens.dart';
 import 'features/reader/fonts/custom_font_manager.dart';
 import 'features/shelf/data/shelf_auto_update_scheduler.dart';
+import 'features/sync/webdav_auto_sync_scheduler.dart';
 import 'features/update/app_update_dialog.dart';
 import 'features/update/app_update_service.dart';
 
@@ -37,9 +38,11 @@ class YueweiApp extends ConsumerStatefulWidget {
   const YueweiApp({
     super.key,
     this.enableAutoUpdate = true,
+    this.enableWebdavAutoSync = true,
   });
 
   final bool enableAutoUpdate;
+  final bool enableWebdavAutoSync;
 
   @override
   ConsumerState<YueweiApp> createState() => _YueweiAppState();
@@ -49,6 +52,7 @@ class _YueweiAppState extends ConsumerState<YueweiApp> {
   Timer? _autoUpdateTimer;
   CancelToken? _autoUpdateCancelToken;
   ShelfAutoUpdateScheduler? _shelfScheduler;
+  WebdavAutoSyncScheduler? _webdavScheduler;
 
   @override
   void initState() {
@@ -72,6 +76,12 @@ class _YueweiAppState extends ConsumerState<YueweiApp> {
         ref
             .read(shelfAutoUpdateControllerProvider.notifier)
             .scheduleColdStartCheck();
+      }
+      if (widget.enableWebdavAutoSync) {
+        _webdavScheduler = ref.read(webdavAutoSyncSchedulerProvider);
+        ref
+            .read(webdavAutoSyncControllerProvider.notifier)
+            .scheduleColdStartSync();
       }
     });
   }
@@ -121,6 +131,8 @@ class _YueweiAppState extends ConsumerState<YueweiApp> {
     _autoUpdateCancelToken = null;
     _shelfScheduler?.cancelScheduled();
     _shelfScheduler = null;
+    _webdavScheduler?.cancelScheduled();
+    _webdavScheduler = null;
     super.dispose();
   }
 

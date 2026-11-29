@@ -16,6 +16,7 @@ import '../features/shelf/presentation/shelf_page.dart';
 import '../features/sources/domain/book_match_models.dart';
 import '../features/sources/presentation/sources_page.dart';
 import '../features/stats/domain/reading_stats_models.dart';
+import '../features/stats/presentation/all_notes_page.dart';
 import '../features/stats/presentation/reading_stats_page.dart';
 import '../features/sync/presentation/sync_and_backup_page.dart';
 import '../features/tts/global_tts_mini_capsule.dart';
@@ -85,6 +86,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/notes',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (_, _) => const _NotesRoutePage(),
+      ),
+      GoRoute(
         path: '/sources',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (_, _) => const SourcesPage(),
@@ -114,6 +120,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           bookId: state.pathParameters['bookId']!,
           initialChapterIndex:
               int.tryParse(state.uri.queryParameters['chapter'] ?? ''),
+          initialCharOffset:
+              int.tryParse(state.uri.queryParameters['offset'] ?? ''),
         ),
       ),
     ],
@@ -277,6 +285,7 @@ class _StatsRoutePageState extends ConsumerState<_StatsRoutePage> {
       loadSamples: _loadSamples,
       refreshSignal: _refreshSignal,
       hasTtsCapsule: hasTtsCapsule,
+      onOpenAllNotes: () => context.push('/notes'),
       onOpenBook: (rank) async {
         final book = await db.getBookById(rank.bookId);
         if (!context.mounted) return;
@@ -285,6 +294,34 @@ class _StatsRoutePageState extends ConsumerState<_StatsRoutePage> {
           return;
         }
         context.push('/reader/${rank.bookId}');
+      },
+    );
+  }
+}
+
+/// 跨书笔记中心顶层路由页（拦截离架书籍跳阅读器，在架书直达对应章节与偏移）
+class _NotesRoutePage extends ConsumerWidget {
+  const _NotesRoutePage();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final db = ref.watch(appDatabaseProvider);
+    final hasTtsCapsule =
+        ref.watch(ttsControllerProvider.select((s) => s.isActive));
+    return AllNotesPage(
+      db: db,
+      hasTtsCapsule: hasTtsCapsule,
+      onOpenNoteInReader: (item) async {
+        final ann = item.annotation;
+        final book = await db.getBookById(ann.bookId);
+        if (!context.mounted) return;
+        if (book == null || !book.isInShelf) {
+          AppFeedback.showInfo(context, '该书已移出书架，仅保留历史笔记内容');
+          return;
+        }
+        context.push(
+          '/reader/${book.id}?chapter=${ann.chapterIndex}&offset=${ann.startOffset}',
+        );
       },
     );
   }
