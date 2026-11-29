@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../design_system/tokens/soft_metrics.dart';
 import '../domain/annotation_styles.dart';
 import '../engine/page_models.dart';
+import 'quote_card_preview_sheet.dart';
 import 'reader_annotation_controller.dart';
 
 /// 阅读器正文选词高亮遮罩、左右水滴手柄微调与悬浮操作栏叠加层
@@ -24,6 +26,10 @@ class ReaderSelectionOverlay extends StatelessWidget {
     required this.onWriteNote,
     required this.onCopyQuote,
     required this.onCancel,
+    this.onCreateQuoteCard,
+    this.bookTitle = '',
+    this.bookAuthor = '',
+    this.fontFamily,
   });
 
   final ReaderTextSelection selection;
@@ -36,6 +42,9 @@ class ReaderSelectionOverlay extends StatelessWidget {
   final ValueChanged<AnnotationStyle> onSelectStyle;
   final ValueChanged<AnnotationColor> onQuickHighlight;
   final VoidCallback onWriteNote, onCopyQuote, onCancel;
+  final VoidCallback? onCreateQuoteCard;
+  final String bookTitle, bookAuthor;
+  final String? fontFamily;
 
   @override
   Widget build(BuildContext context) {
@@ -75,14 +84,14 @@ class ReaderSelectionOverlay extends StatelessWidget {
                 anchor: endAnchor!, isStart: false, lineHeight: lineHeight,
                 color: handleColor, onDragTextPos: onDragEndHandle,
               ),
-            _buildPositionedToolbar(size, visibleRects),
+            _buildPositionedToolbar(context, size, visibleRects),
           ],
         );
       },
     );
   }
 
-  Widget _buildPositionedToolbar(Size viewport, List<Rect> visibleRects) {
+  Widget _buildPositionedToolbar(BuildContext context, Size viewport, List<Rect> visibleRects) {
     const toolbarH = 92.0;
     final toolbarW = math.min(340.0, math.max(240.0, viewport.width - 24.0));
     final firstR = visibleRects.isNotEmpty ? visibleRects.first : null;
@@ -105,12 +114,20 @@ class ReaderSelectionOverlay extends StatelessWidget {
       top = math.max(minTop, maxBottom - toolbarH);
     }
 
+    void handleQuoteCard() {
+      if (onCreateQuoteCard != null) { onCreateQuoteCard!(); return; }
+      unawaited(QuoteCardPreviewSheet.show(
+        context, quote: selection.quote, bookTitle: bookTitle, bookAuthor: bookAuthor, fontFamily: fontFamily,
+      ));
+      onCancel();
+    }
+
     return Positioned(
       left: left, top: top, width: toolbarW,
       child: _SelectionToolbar(
         paper: paper, activeColor: activeColor, activeStyle: activeStyle,
         onSelectStyle: onSelectStyle, onQuickHighlight: onQuickHighlight,
-        onWriteNote: onWriteNote, onCopyQuote: onCopyQuote, onCancel: onCancel,
+        onWriteNote: onWriteNote, onCreateQuoteCard: handleQuoteCard, onCopyQuote: onCopyQuote, onCancel: onCancel,
       ),
     );
   }
@@ -200,7 +217,7 @@ class _SelectionToolbar extends StatelessWidget {
   const _SelectionToolbar({
     required this.paper, required this.activeColor, required this.activeStyle,
     required this.onSelectStyle, required this.onQuickHighlight,
-    required this.onWriteNote, required this.onCopyQuote, required this.onCancel,
+    required this.onWriteNote, required this.onCreateQuoteCard, required this.onCopyQuote, required this.onCancel,
   });
 
   final ReaderPaperTheme paper;
@@ -208,7 +225,7 @@ class _SelectionToolbar extends StatelessWidget {
   final AnnotationStyle activeStyle;
   final ValueChanged<AnnotationStyle> onSelectStyle;
   final ValueChanged<AnnotationColor> onQuickHighlight;
-  final VoidCallback onWriteNote, onCopyQuote, onCancel;
+  final VoidCallback onWriteNote, onCreateQuoteCard, onCopyQuote, onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -244,9 +261,10 @@ class _SelectionToolbar extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildAction(Icons.edit_note_rounded, '写批注', paper.textColor, onWriteNote),
-                _buildAction(Icons.copy_rounded, '复制', paper.textColor, onCopyQuote),
-                _buildAction(Icons.close_rounded, '取消', paper.secondaryText, onCancel),
+                Flexible(child: _buildAction(Icons.edit_note_rounded, '写批注', paper.textColor, onWriteNote)),
+                Flexible(child: _buildAction(Icons.style_outlined, '书摘图', paper.textColor, onCreateQuoteCard)),
+                Flexible(child: _buildAction(Icons.copy_rounded, '复制', paper.textColor, onCopyQuote)),
+                Flexible(child: _buildAction(Icons.close_rounded, '取消', paper.secondaryText, onCancel)),
               ],
             ),
           ],
@@ -304,13 +322,13 @@ class _SelectionToolbar extends StatelessWidget {
       borderRadius: BorderRadius.circular(10.0),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 5.0),
+        padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 5.0),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 16.0, color: color),
-            const SizedBox(width: 4.0),
-            Text(label, style: SoftTypography.caption.copyWith(color: color)),
+            Icon(icon, size: 15.0, color: color),
+            const SizedBox(width: 3.0),
+            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: SoftTypography.caption.copyWith(color: color))),
           ],
         ),
       ),

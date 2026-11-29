@@ -20,6 +20,7 @@ class ReadingStatsPage extends StatefulWidget {
     this.nowProvider,
     this.hasTtsCapsule = false,
     this.onOpenBook,
+    this.onOpenAllNotes,
   });
 
   final Future<List<ReadingSessionSample>> Function() loadSamples;
@@ -28,6 +29,7 @@ class ReadingStatsPage extends StatefulWidget {
   final DateTime Function()? nowProvider;
   final bool hasTtsCapsule;
   final ValueChanged<BookReadingRank>? onOpenBook;
+  final VoidCallback? onOpenAllNotes;
 
   @override
   State<ReadingStatsPage> createState() => _ReadingStatsPageState();
@@ -55,12 +57,10 @@ class _ReadingStatsPageState extends State<ReadingStatsPage> {
       _refreshSub?.cancel();
       _bindRefresh();
     }
-    if (oldWidget.initialSummary != widget.initialSummary &&
-        widget.initialSummary != null) {
+    if (oldWidget.initialSummary != widget.initialSummary && widget.initialSummary != null) {
       _summary = widget.initialSummary;
       _error = null;
-    } else if (oldWidget.loadSamples != widget.loadSamples &&
-        widget.initialSummary == null) {
+    } else if (oldWidget.loadSamples != widget.loadSamples && widget.initialSummary == null) {
       unawaited(_reload());
     }
   }
@@ -141,17 +141,19 @@ class _ReadingStatsPageState extends State<ReadingStatsPage> {
                 style: SoftTypography.sectionTitle.copyWith(color: tokens.textPrimary, fontSize: 18.0)),
           ]),
         ),
+        if (widget.onOpenAllNotes != null)
+          TextButton.icon(
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 6.0)),
+            onPressed: widget.onOpenAllNotes,
+            icon: Icon(Icons.bookmarks_outlined, size: 17.0, color: tokens.accent),
+            label: Text('全部笔记', style: SoftTypography.caption.copyWith(color: tokens.accent)),
+          ),
         IconButton(
           constraints: const BoxConstraints(minWidth: 44.0, minHeight: 44.0),
           tooltip: '刷新统计',
           onPressed: _loading ? null : () => _reload(),
           icon: _loading
-              ? SizedBox(
-                  width: 18.0,
-                  height: 18.0,
-                  child: CircularProgressIndicator(
-                      strokeWidth: 2.0, valueColor: AlwaysStoppedAnimation<Color>(tokens.accent)),
-                )
+              ? SizedBox(width: 18.0, height: 18.0, child: CircularProgressIndicator(strokeWidth: 2.0, valueColor: AlwaysStoppedAnimation<Color>(tokens.accent)))
               : Icon(Icons.refresh_rounded, size: 21.0, color: tokens.textSecondary),
         ),
       ]),
