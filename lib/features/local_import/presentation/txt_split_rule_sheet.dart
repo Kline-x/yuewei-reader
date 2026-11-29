@@ -31,19 +31,13 @@ Future<TxtSplitRuleResult?> showTxtSplitRuleSheet(
     headerIcon: Icons.rule_folder_outlined,
     maxHeightFactor: 0.9,
     builder: (_) => _TxtSplitRuleSheetBody(
-      sampleBytesOrEmpty: sampleBytesOrEmpty,
-      sampleText: sampleText,
-      confirmLabel: confirmLabel,
+      sampleBytesOrEmpty: sampleBytesOrEmpty, sampleText: sampleText, confirmLabel: confirmLabel,
     ),
   );
 }
 
 class _TxtSplitRuleSheetBody extends StatefulWidget {
-  const _TxtSplitRuleSheetBody({
-    required this.sampleBytesOrEmpty,
-    required this.sampleText,
-    required this.confirmLabel,
-  });
+  const _TxtSplitRuleSheetBody({required this.sampleBytesOrEmpty, required this.sampleText, required this.confirmLabel});
 
   final List<int> sampleBytesOrEmpty;
   final String? sampleText;
@@ -137,6 +131,30 @@ class _TxtSplitRuleSheetBodyState extends State<_TxtSplitRuleSheetBody> {
     ));
   }
 
+  Widget _buildStyledChip(
+    SoftTokens tokens, {
+    required String label,
+    required bool selected,
+    required VoidCallback onSelected,
+    bool compactStyle = false,
+  }) {
+    final baseStyle = compactStyle ? SoftTypography.micro : SoftTypography.caption;
+    final unselectedColor = compactStyle ? tokens.textSecondary : tokens.textPrimary;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => onSelected(),
+      checkmarkColor: tokens.accent,
+      selectedColor: tokens.accentSoft,
+      backgroundColor: tokens.surface,
+      side: BorderSide(color: selected ? tokens.accent : tokens.borderSubtle, width: selected ? 1.1 : 0.8),
+      labelStyle: baseStyle.copyWith(
+        color: selected ? tokens.accent : unselectedColor,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      ),
+    );
+  }
+
   BoxDecoration _surfaceDecor(SoftTokens tokens, {Color? bg, double radius = SoftRadius.control}) => BoxDecoration(
         color: bg ?? tokens.surface,
         borderRadius: BorderRadius.circular(radius),
@@ -162,21 +180,11 @@ class _TxtSplitRuleSheetBodyState extends State<_TxtSplitRuleSheetBody> {
                 Wrap(
                   spacing: SoftSpacing.sm,
                   runSpacing: SoftSpacing.sm,
-                  children: TxtSplitRulePreset.values.map((p) {
-                    final selected = _preset == p && !isUsingCustom;
-                    return ChoiceChip(
-                      label: Text(p.label),
-                      selected: selected,
-                      onSelected: (_) => _selectPreset(p),
-                      selectedColor: tokens.accentSoft,
-                      backgroundColor: tokens.surface,
-                      side: BorderSide(color: selected ? tokens.accent : tokens.borderSubtle, width: 0.8),
-                      labelStyle: SoftTypography.caption.copyWith(
-                        color: selected ? tokens.accent : tokens.textPrimary,
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      ),
-                    );
-                  }).toList(growable: false),
+                  children: TxtSplitRulePreset.values
+                      .map((p) => _buildStyledChip(
+                            tokens, label: p.label, selected: _preset == p && !isUsingCustom, onSelected: () => _selectPreset(p),
+                          ))
+                      .toList(growable: false),
                 ),
                 const SizedBox(height: SoftSpacing.md),
                 if (_preset.isLengthSplit) _buildSliceSlider(tokens) else _buildCustomPatternField(tokens),
@@ -185,10 +193,7 @@ class _TxtSplitRuleSheetBodyState extends State<_TxtSplitRuleSheetBody> {
                   Expanded(child: _buildPreviewStatusBar(tokens)),
                   const SizedBox(width: SoftSpacing.sm),
                   SoftButton(
-                    label: '预览分章',
-                    icon: Icons.preview_rounded,
-                    tone: SoftButtonTone.tonal,
-                    compact: true,
+                    label: '预览分章', icon: Icons.preview_rounded, tone: SoftButtonTone.tonal, compact: true,
                     onPressed: () => _refreshPreview(unfocus: true),
                   ),
                 ]),
@@ -206,9 +211,7 @@ class _TxtSplitRuleSheetBodyState extends State<_TxtSplitRuleSheetBody> {
             const SizedBox(width: SoftSpacing.sm),
             Expanded(
               child: SoftButton(
-                label: widget.confirmLabel,
-                icon: Icons.check_rounded,
-                expand: true,
+                label: widget.confirmLabel, icon: Icons.check_rounded, expand: true,
                 onPressed: _preview.hasError ? null : _confirmRule,
               ),
             ),
@@ -220,8 +223,7 @@ class _TxtSplitRuleSheetBodyState extends State<_TxtSplitRuleSheetBody> {
 
   Widget _buildCustomPatternField(SoftTokens tokens) {
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(SoftRadius.control),
-      borderSide: BorderSide(color: tokens.borderSubtle, width: 0.8),
+      borderRadius: BorderRadius.circular(SoftRadius.control), borderSide: BorderSide(color: tokens.borderSubtle, width: 0.8),
     );
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('自定义正则表达式 (RegExp，可选)', style: SoftTypography.caption.copyWith(color: tokens.textSecondary, fontWeight: FontWeight.w700)),
@@ -231,9 +233,7 @@ class _TxtSplitRuleSheetBodyState extends State<_TxtSplitRuleSheetBody> {
         onChanged: (_) => _refreshPreview(),
         style: SoftTypography.body.copyWith(color: tokens.textPrimary),
         decoration: InputDecoration(
-          isDense: true,
-          filled: true,
-          fillColor: tokens.surface,
+          isDense: true, filled: true, fillColor: tokens.surface,
           hintText: '留空使用所选预设，例如 ^【\\d+】.* 或 ^§\\d+.*',
           hintStyle: SoftTypography.caption.copyWith(color: tokens.textTertiary),
           contentPadding: const EdgeInsets.symmetric(horizontal: SoftSpacing.md, vertical: 11.0),
@@ -241,14 +241,10 @@ class _TxtSplitRuleSheetBodyState extends State<_TxtSplitRuleSheetBody> {
               ? null
               : IconButton(
                   tooltip: '清除自定义正则',
-                  onPressed: () {
-                    _patternCtrl.clear();
-                    _refreshPreview();
-                  },
+                  onPressed: () { _patternCtrl.clear(); _refreshPreview(); },
                   icon: Icon(Icons.clear_rounded, size: 18.0, color: tokens.textSecondary),
                 ),
-          border: border,
-          enabledBorder: border,
+          border: border, enabledBorder: border,
           focusedBorder: border.copyWith(borderSide: BorderSide(color: tokens.accent, width: 1.2)),
         ),
       ),
@@ -266,31 +262,18 @@ class _TxtSplitRuleSheetBodyState extends State<_TxtSplitRuleSheetBody> {
           Text('$_autoSliceChars 字 / 节', style: SoftTypography.caption.copyWith(color: tokens.accent, fontWeight: FontWeight.w700)),
         ]),
         Slider(
-          value: _autoSliceChars.toDouble().clamp(500.0, 10000.0),
-          min: 500.0,
-          max: 10000.0,
-          divisions: 19,
+          value: _autoSliceChars.toDouble().clamp(500.0, 10000.0), min: 500.0, max: 10000.0, divisions: 19,
           activeColor: tokens.accent,
-          onChanged: (v) => setState(() {
-            _autoSliceChars = v.round();
-            _preview = _computePreview();
-          }),
+          onChanged: (v) => setState(() { _autoSliceChars = v.round(); _preview = _computePreview(); }),
         ),
         Wrap(
           spacing: SoftSpacing.xs,
-          children: _sliceOptions.map((chars) {
-            final hit = _autoSliceChars == chars;
-            return ChoiceChip(
-              label: Text('$chars 字'),
-              selected: hit,
-              onSelected: (_) => setState(() {
-                _autoSliceChars = chars;
-                _preview = _computePreview();
-              }),
-              selectedColor: tokens.accentSoft,
-              labelStyle: SoftTypography.micro.copyWith(color: hit ? tokens.accent : tokens.textSecondary),
-            );
-          }).toList(growable: false),
+          children: _sliceOptions
+              .map((chars) => _buildStyledChip(
+                    tokens, label: '$chars 字', selected: _autoSliceChars == chars, compactStyle: true,
+                    onSelected: () => setState(() { _autoSliceChars = chars; _preview = _computePreview(); }),
+                  ))
+              .toList(growable: false),
         ),
       ]),
     );
