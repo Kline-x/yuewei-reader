@@ -14,7 +14,7 @@
 | **历史隔离说明** | `/Users/yang/Documents/code/vibCoding/novel_reader_flutter` 为历史独立仓库，**严禁在本项目任务中修改或写入** |
 | **Flutter 版本** | `3.47.4` (`stable` channel) |
 | **Dart SDK 约束** | `^3.13.3` |
-| **应用版本** | `1.3.2+7` (`pubspec.yaml`) |
+| **应用版本** | `1.3.3+8` (`pubspec.yaml`) |
 | **Android 标识** | `applicationId = "com.kline.yuewei"`、`namespace = "com.kline.yuewei_reader"`、`JavaVersion.VERSION_17` |
 | **iOS 标识** | `CFBundleDisplayName = "阅微"`、`IPHONEOS_DEPLOYMENT_TARGET = 15.0` |
 
@@ -130,7 +130,7 @@ ios/Runner/
 # 全量静态分析
 flutter analyze
 
-# 全量单元测试（41 个测试文件，189 项测试，全仓 224 个非生成 Dart 文件 <= 350 行）
+# 全量单元测试（41 个测试文件，190 项测试，全仓 224 个非生成 Dart 文件 <= 350 行）
 flutter test
 
 # 单独运行关键门禁测试

@@ -63,6 +63,7 @@ class AppReleaseInfo {
     String? apkName;
     int? apkSize;
     String? shaUrl;
+    String? inlineSha;
 
     final rawAssets = json['assets'];
     if (rawAssets is List) {
@@ -88,6 +89,7 @@ class AppReleaseInfo {
         apkUrl = chosen['_dl'] as String;
         apkName = chosen['_name'] as String;
         apkSize = (chosen['size'] as num?)?.toInt();
+        inlineSha = _parseDigestSha256(chosen['digest'] as String?);
       }
 
       if (shaAssets.isNotEmpty) {
@@ -107,6 +109,7 @@ class AppReleaseInfo {
       apkFileName: apkName,
       apkSizeBytes: apkSize,
       sha256AssetUrl: shaUrl,
+      inlineSha256: inlineSha,
     );
   }
 
@@ -132,6 +135,12 @@ class AppReleaseInfo {
       }
     }
     return candidates.first;
+  }
+
+  static String? _parseDigestSha256(String? raw) {
+    final trimmed = raw?.trim().toLowerCase() ?? '';
+    final hex = trimmed.startsWith('sha256:') ? trimmed.substring(7).trim() : trimmed;
+    return RegExp(r'^[0-9a-f]{64}$').hasMatch(hex) ? hex : null;
   }
 
   static String? _validHttpUrl(String? raw) {

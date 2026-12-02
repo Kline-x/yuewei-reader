@@ -211,7 +211,13 @@ class AppUpdateBackgroundManager {
   }) async {
     final current = readState();
     final readyPath = current.readyApkPath;
-    if (readyPath == null || readyPath.isEmpty || !isSameVersion(current.readyApkVersion, release.version)) return null;
+    final readySha = current.readyExpectedSha256?.trim() ?? '';
+    if (readyPath == null ||
+        readyPath.isEmpty ||
+        readySha.isEmpty ||
+        !isSameVersion(current.readyApkVersion, release.version)) {
+      return null;
+    }
     final file = await resolveExistingFile(readyPath);
     if (isDisposed() || gen != _generation) return _cancelledOutcome;
     if (file == null) {

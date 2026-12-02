@@ -9,6 +9,7 @@ import 'package:yuewei_reader/core/database/app_database.dart';
 import 'package:yuewei_reader/core/network/app_http_client.dart';
 import 'package:yuewei_reader/core/platform/host_bridge.dart';
 import 'package:yuewei_reader/design_system/tokens/soft_tokens.dart';
+import 'package:yuewei_reader/features/update/app_update_cache_helper.dart';
 import 'package:yuewei_reader/features/update/app_update_dialog.dart';
 import 'package:yuewei_reader/features/update/app_update_models.dart';
 import 'package:yuewei_reader/features/update/app_update_service.dart';
@@ -34,7 +35,7 @@ void main() {
         'html_url': 'https://github.com/Kline-x/yuewei-reader/releases/tag/v1.2.0',
         'assets': [
           {'name': 'app-universal.apk', 'size': 20971520, 'browser_download_url': 'https://example.test/u.apk'},
-          {'name': 'app-arm64-release.apk', 'size': 15728640, 'browser_download_url': 'https://example.test/arm64.apk'},
+          {'name': 'app-arm64-release.apk', 'size': 15728640, 'digest': 'sha256:${'AbCd'.padRight(64, '0')}', 'browser_download_url': 'https://example.test/arm64.apk'},
           {'name': 'app-arm64-release.apk.sha256', 'size': 96, 'browser_download_url': 'https://example.test/arm64.sha256'},
           {'name': 'bad.apk', 'size': 1024, 'browser_download_url': 'javascript:alert(1)'},
         ],
@@ -43,8 +44,31 @@ void main() {
       expect(info.apkFileName, 'app-arm64-release.apk');
       expect(info.apkDownloadUrl, 'https://example.test/arm64.apk');
       expect(info.sha256AssetUrl, 'https://example.test/arm64.sha256');
+      expect(info.inlineSha256, 'abcd'.padRight(64, '0'));
       expect(info.formattedApkSize, '15.0 MB');
       expect(() => AppReleaseInfo.fromGitHubJson(const {}), throwsFormatException);
+    });
+
+    test('缓存文件名按版本号强隔离且严禁无 SHA-256 仅凭大小容差复用旧包', () async {
+      final dir = await Directory.systemTemp.createTemp('yuewei_cache_ver_');
+      addTearDown(() => dir.delete(recursive: true));
+      const fakePayload = [1, 2, 3, 4, 5];
+      final oldFile = File('${dir.path}/app-release.apk')..writeAsBytesSync(fakePayload);
+      final verFile = File('${dir.path}/v1.3.2-app-release.apk')..writeAsBytesSync(fakePayload);
+      expect(oldFile.existsSync() && verFile.existsSync(), isTrue);
+
+      const relNoSha = AppReleaseInfo(
+        tagName: 'v1.3.2',
+        version: '1.3.2',
+        name: '1.3.2',
+        releaseNotes: '',
+        htmlUrl: 'https://example.test/v1.3.2',
+        apkDownloadUrl: 'https://example.test/app-release.apk',
+        apkFileName: 'app-release.apk',
+        apkSizeBytes: 5,
+      );
+      expect(AppUpdateCacheHelper.resolveApkFileName(relNoSha), 'v1.3.2-app-release.apk');
+      expect(await AppUpdateCacheHelper.findCachedVerifiedApk(updatesDir: dir, release: relNoSha), isNull);
     });
 
     test('Sha256Parser 兼容多行 sha256sum 清单与纯十六进制', () {

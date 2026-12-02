@@ -109,24 +109,25 @@ jobs:
             echo "未配置完整签名 Secrets，平滑回落 Debug 签名构建"
           fi
 
-      - name: 构建 arm64 Release APK
-        run: flutter build apk --release --target-platform android-arm64
-
-      - name: 生成 APK SHA-256 校验文件
+      - name: 构建 arm64 Release APK 并按版本命名
         shell: bash
         run: |
           set -euo pipefail
+          flutter build apk --release --target-platform android-arm64
+          ver=$(sed -n 's/^version:[[:space:]]*\([0-9.]*\).*/\1/p' pubspec.yaml | head -n 1)
+          apk_name="yuewei-v${ver}-arm64-release.apk"
           cd build/app/outputs/flutter-apk
-          sha256sum app-release.apk > app-release.apk.sha256
-          cat app-release.apk.sha256
+          cp app-release.apk "${apk_name}"
+          sha256sum "${apk_name}" > "${apk_name}.sha256"
+          cat "${apk_name}.sha256"
 
       - name: 上传 Android 构建产物
         uses: actions/upload-artifact@v4
         with:
           name: yuewei-android-arm64-release
           path: |
-            build/app/outputs/flutter-apk/app-release.apk
-            build/app/outputs/flutter-apk/app-release.apk.sha256
+            build/app/outputs/flutter-apk/yuewei-v*-arm64-release.apk
+            build/app/outputs/flutter-apk/yuewei-v*-arm64-release.apk.sha256
 
       - name: 清理临时签名密钥文件
         if: always()
@@ -178,5 +179,5 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            release-assets/app-release.apk
-            release-assets/app-release.apk.sha256
+            release-assets/yuewei-v*-arm64-release.apk
+            release-assets/yuewei-v*-arm64-release.apk.sha256

@@ -37,9 +37,14 @@ abstract final class AppUpdateCacheHelper {
     return safe.toLowerCase().endsWith('.apk') ? safe : '$safe.apk';
   }
 
-  /// 解析目标 Release 对应的安全 APK 文件名
-  static String resolveApkFileName(AppReleaseInfo release) =>
-      sanitizeApkName(release.apkFileName ?? 'yuewei-${release.version}.apk');
+  /// 解析目标 Release 对应的安全 APK 文件名（强制携带版本前缀隔离跨版本旧缓存）
+  static String resolveApkFileName(AppReleaseInfo release) {
+    final safeName = sanitizeApkName(release.apkFileName ?? 'yuewei-update.apk');
+    final cleanVer = release.version.trim().replaceAll(RegExp(r'[^a-zA-Z0-9._\-]'), '_');
+    if (cleanVer.isEmpty) return safeName;
+    final prefix = 'v$cleanVer-';
+    return safeName.toLowerCase().startsWith(prefix.toLowerCase()) ? safeName : '$prefix$safeName';
+  }
 
   /// 流式计算本地文件的小写 SHA-256 十六进制摘要
   static Future<String> computeFileSha256(File file) async {
@@ -47,7 +52,7 @@ abstract final class AppUpdateCacheHelper {
     return digest.toString().toLowerCase();
   }
 
-  /// 查找并校验本地已缓存的同版本 APK（不存在或校验失败返回 null）
+  /// 查找并校验本地已缓存的同版本 APK（必须持有有效 64 位 SHA-256 且全匹配，严禁模糊体积命中）
   static Future<({String filePath, String? expectedSha256})?>
       findCachedVerifiedApk({
     required Directory updatesDir,
@@ -65,22 +70,11 @@ abstract final class AppUpdateCacheHelper {
     final rawSha = (expectedSha256 ?? release.inlineSha256)?.trim().toLowerCase();
     final validSha =
         (rawSha != null && _sha256Pattern.hasMatch(rawSha)) ? rawSha : null;
-    if (validSha != null) {
-      final actualSha = await computeFileSha256(apkFile);
-      if (actualSha != validSha) return null;
-      return (filePath: apkFile.path, expectedSha256: validSha);
-    }
+    if (validSha == null) return null;
 
-    final expectedSize = release.apkSizeBytes;
-    if (expectedSize != null && expectedSize > 0) {
-      final diff = (stat.size - expectedSize).abs();
-      final maxTolerance = expectedSize >= 1024 * 1024 ? 128 * 1024 : 0;
-      if (diff > maxTolerance) return null;
-      return (filePath: apkFile.path, expectedSha256: null);
-    }
-
-    if (stat.size < 1024 * 1024) return null;
-    return (filePath: apkFile.path, expectedSha256: null);
+    final actualSha = await computeFileSha256(apkFile);
+    if (actualSha != validSha) return null;
+    return (filePath: apkFile.path, expectedSha256: validSha);
   }
 
   /// 清理旧版本安装文件及残留分片目录，但可指定保留当前目标已完成 APK

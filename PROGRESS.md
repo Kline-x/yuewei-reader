@@ -18,6 +18,7 @@
 | **M8** | `v1.3.0` | 已完成 | 精美书摘图、跨书笔记 `/notes`、简繁与正文净化、EPUB 插图、TXT 自选分章与自定义封面、WebDAV 自动同步 | `176/176` 测试 · `0` analyze issues · `214` 文件最大 `348` 行 · K60 两轮零缺陷 |
 | **v1.3.1** | `1.3.1+6` | 已完成 | 在线更新多节点分片加速与 Wi-Fi 后台静默更新 | `186/186` 测试 · `0` analyze issues · `222` 文件最大 `348` 行 · K60 真机 E2E 零缺陷 |
 | **v1.3.2** | `1.3.2+7` | 已完成 | 笔趣阁ZWX 全量分页/重抓修复与标准月历心流热力图重构 | `189/189` 测试 · `0` analyze issues · `224` 文件最大 `348` 行 · K60 双主题零缺陷 |
+| **v1.3.3** | `1.3.3+8` | 已完成 | 修复更新缓存错装旧版漏洞、强制 SHA-256 校检与版本化产物命名 | `190/190` 测试 · `0` analyze issues · `224` 文件最大 `348` 行 · 解除 macOS 阻塞发版 |
 
 ---
 
@@ -171,3 +172,16 @@
   - 静态分析：`flutter analyze` **0 issues**。
   - 单元测试：`flutter test` **189/189**（`41` 个测试文件，含新增 `biqugezwx_pagination_and_retry_test.dart` 与更新后的 `reading_stats_test.dart`）全绿通过。
   - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：`arm64-v8a` Release APK（`30,273,863` 字节 / `30.3 MB`）安装与冷启零崩溃；实测「笔趣阁ZWX」完整多页章节正文与「重抓当前章」、`/stats` 暗黑极夜与浅色纸感双主题 90 天趋势带/月份胶囊切换/单日点选与「今日」右上角标零贴边重叠、24 小时心流时段点击及离架书拦截，两轮真机排查收敛后 `adb logcat` 全程零异常崩溃。
+
+### v1.3.3 迭代 — 更新缓存版本隔离、强制 SHA-256 校验与发版流水线加固 (`1.3.3+8` / `v1.3.3`)
+- **核心交付**：
+  - **根治跨版本缓存错装旧包漏洞**：
+    - `AppUpdateCacheHelper.resolveApkFileName` 强制拼入版本前缀（`v<version>-<apkFileName>`），彻底隔离跨版本本地安装包缓存，防止同名资产（`app-release.apk`）冲突误读。
+    - `AppReleaseInfo.fromGitHubJson` 补齐解析 GitHub Release API 资产自带 `digest`（`sha256:`）摘要写入 `inlineSha256`。
+    - `AppUpdateCacheHelper.findCachedVerifiedApk` 废除无 SHA-256 仅凭 `±128 KB` 字节容差或 `>= 1MB` 猜对复用旧缓存的逻辑，改为无有效 64 位 SHA-256 严禁免检命中；`AppUpdateService.findCachedVerifiedApk` 对已有版本化缓存但缺失 `inlineSha256` 的场景先联网拉取 `.sha256` 校对哈希；`AppUpdateBackgroundManager._tryUseExistingReady` 强制拦截 `readyExpectedSha256` 为空的旧就绪状态。
+  - **版本化构建产物与 CI 防卡死加固**：
+    - `.github/workflows/ci.yml` 将构建产出及 Tag Release 资产按版本号命名为 `yuewei-v<version>-arm64-release.apk` 与 `.sha256`（兼容旧版 `v1.3.1+6` 客户端直接绕过本地陈旧裸名缓存在线升级），并解除 `release` 任务对 `verify_ios` 的前置阻塞。
+- **实测门禁与构建指标**：
+  - 代码体积门禁：`lib/` 与 `test/` 共 **224 个**非生成 `.dart` 文件，**100% 严格 `<= 350` 行**（单文件最大 **348 行**，累计 **54,995 行**）。
+  - 静态分析：`flutter analyze` **0 issues**；`swiftc -parse ios/Runner/AppDelegate.swift` 通过。
+  - 单元测试：`flutter test` **190/190**（`41` 个测试文件，新增版本隔离与拒绝无 SHA-256 模糊命中测试）全绿通过。

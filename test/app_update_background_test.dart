@@ -165,6 +165,13 @@ void main() {
 
       final verified = await service.findCachedVerifiedApk(rel);
       expect(verified?.expectedSha256, realSha);
+      final staleLegacy = File('${tempDir.path}/yuewei_updates/app-arm64-release.apk')..writeAsBytesSync(apkBytes);
+      expect(staleLegacy.existsSync(), isTrue);
+      final nextVer = makeRelease(url: '$base/apk', size: apkBytes.length, shaUrl: '$base/sha');
+      expect(await service.findCachedVerifiedApk(AppReleaseInfo(
+        tagName: 'v1.3.2', version: '1.3.2', name: '1.3.2', releaseNotes: '', htmlUrl: nextVer.htmlUrl,
+        apkDownloadUrl: nextVer.apkDownloadUrl, apkFileName: nextVer.apkFileName, apkSizeBytes: nextVer.apkSizeBytes, sha256AssetUrl: nextVer.sha256AssetUrl,
+      )), isNull);
 
       final cached = await service.downloadAndInstallApk(rel, installAfterDownload: false);
       expect((cached.statusCode, apkReqCount), ('CACHED_READY', 1));

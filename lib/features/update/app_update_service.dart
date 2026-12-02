@@ -182,17 +182,28 @@ class AppUpdateService {
     throw StateError('无法获取安装包 SHA-256 校验摘要');
   }
 
-  /// 检查本地缓存中是否已有通过完整性校验的目标版本 APK
+  /// 检查本地缓存中是否已有通过真实 SHA-256 校验的目标版本 APK
   Future<({String filePath, String? expectedSha256})?> findCachedVerifiedApk(
     AppReleaseInfo release, {
     String? expectedSha256,
+    CancelToken? cancelToken,
   }) async {
     final tempRoot = await _tempDirProvider();
     final updatesDir = Directory(p.join(tempRoot.path, 'yuewei_updates'));
+    final safeName = AppUpdateCacheHelper.resolveApkFileName(release);
+    if (!await File(p.join(updatesDir.path, safeName)).exists()) return null;
+
+    var resolvedSha = expectedSha256 ?? release.inlineSha256;
+    if ((resolvedSha == null || resolvedSha.trim().isEmpty) &&
+        (release.sha256AssetUrl?.trim().isNotEmpty ?? false)) {
+      try {
+        resolvedSha = await fetchExpectedSha256(release, cancelToken: cancelToken);
+      } catch (_) {}
+    }
     return AppUpdateCacheHelper.findCachedVerifiedApk(
       updatesDir: updatesDir,
       release: release,
-      expectedSha256: expectedSha256,
+      expectedSha256: resolvedSha,
     );
   }
 
@@ -223,7 +234,7 @@ class AppUpdateService {
       final safeName = AppUpdateCacheHelper.resolveApkFileName(release);
       await _cleanupStaleUpdates(updatesDir, preserveFileName: safeName);
 
-      final cached = await AppUpdateCacheHelper.findCachedVerifiedApk(updatesDir: updatesDir, release: release);
+      final cached = await findCachedVerifiedApk(release, cancelToken: cancelToken);
       if (cached != null) {
         return installAfterDownload
             ? await retryInstallLocalApk(filePath: cached.filePath, expectedSha256: cached.expectedSha256)
