@@ -17,6 +17,7 @@
 | **M7** | `v1.2.0` | 已完成 | 划线批注与 Markdown 导出、书架分组/多选、心流统计、冷启动节流追更 | `135/135` 测试 · `0` analyze issues · `180` 文件最大 `348` 行 · K60 两轮零缺陷 |
 | **M8** | `v1.3.0` | 已完成 | 精美书摘图、跨书笔记 `/notes`、简繁与正文净化、EPUB 插图、TXT 自选分章与自定义封面、WebDAV 自动同步 | `176/176` 测试 · `0` analyze issues · `214` 文件最大 `348` 行 · K60 两轮零缺陷 |
 | **v1.3.1** | `1.3.1+6` | 已完成 | 在线更新多节点分片加速与 Wi-Fi 后台静默更新 | `186/186` 测试 · `0` analyze issues · `222` 文件最大 `348` 行 · K60 真机 E2E 零缺陷 |
+| **v1.3.2** | `1.3.2+7` | 已完成 | 笔趣阁ZWX 全量分页/重抓修复与标准月历心流热力图重构 | `189/189` 测试 · `0` analyze issues · `224` 文件最大 `348` 行 · K60 双主题零缺陷 |
 
 ---
 
@@ -156,3 +157,17 @@
   - 静态分析：`flutter analyze` **0 issues**。
   - 单元测试：`flutter test` **186/186**（`40` 个测试文件，含新增 `app_update_acceleration_test.dart` 与 `app_update_background_test.dart`）全绿通过。
   - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：Release APK（`78.2 MB`）安装与冷启零崩溃；实测设置页 `SettingsAppUpdateCard` 渲染与对齐正常、「Wi-Fi 自动后台更新」开关持久化（关闭 -> `force-stop` 重启复核仍为关闭 -> 恢复开启）、点击「检查应用更新」约 `1.6s` 弹出「已是最新版本 (v1.3.0)」，并扩大排查「立即检查追更」及书架阅读往返全链路，`adb logcat -d -s flutter AndroidRuntime` 全程零异常崩溃。
+
+### v1.3.2 迭代 — 笔趣阁ZWX 分页修复与标准月历心流热力图重构 (`1.3.2+7` / `v1.3.2`)
+- **核心交付**：
+  - **「笔趣阁ZWX」多页目录与正文分页全量抓取及残缺缓存重抓**：
+    - `BuiltinSources` 为 `builtin_biqugezwx` 补充 `toc.nextPageUrl`（`#pages a.gr:contains(下一页)`）与 `chapter.nextPageUrl`（`div.prenext a:contains(下一页)`）；`RuleEvaluator.resolveUrl` 拦截 `#` 锚点及 `javascript:` 伪协议防止无效循环翻页。
+    - `SourceCrawlerHelpers.fetchPageWithRetry` 与 `SourceCrawlerService` 为目录/正文后续分页接入瞬态重试（正文后续分页 `maxRetries = 2`），耗时失败直接向上抛出异常、拒绝将半章残缺内容写入缓存；打通 `ReaderChapterLoader(..., forceRefresh: true)` 与 `ReaderDownloadSheet` 底部「重抓当前章（刷新完整内容）」快捷刷新按钮。
+  - **心流阅读洞察 (`/stats`) 标准月历热力图重构与图表对齐**：
+    - 抽出 `reading_heatmap_painter.dart` 并重构 `ReadingHeatmapWidget`，实现 `周一`~`周日` 全部 7 列周表头、真实自然日对齐、窗口外纯数字无框占位、唯一选中高亮框与「今日」右上角圆点角标；顶部新增可点击「近 90 天趋势迷你柱带」（低透明柔光高亮带 + `0.8px` 细描边）及可点击月份胶囊栏（`9月`..`12月 · X天`）。
+    - 修复 `ReadingHourlyChart` 顶部 `Wrap` 全宽对齐使「黄金时段」贴齐右边缘，并在 `ReadingStatsPage` 的 `ListView` 接入 `scrollCacheExtent: const ScrollCacheExtent.pixels(600.0)`。
+- **实测门禁与真机验收指标**：
+  - 代码体积门禁：`lib/` 与 `test/` 共 **224 个**非生成 `.dart` 文件，**100% 严格 `<= 350` 行**（单文件最大 **348 行**，累计 **54,944 行**）。
+  - 静态分析：`flutter analyze` **0 issues**。
+  - 单元测试：`flutter test` **189/189**（`41` 个测试文件，含新增 `biqugezwx_pagination_and_retry_test.dart` 与更新后的 `reading_stats_test.dart`）全绿通过。
+  - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：`arm64-v8a` Release APK（`30,273,863` 字节 / `30.3 MB`）安装与冷启零崩溃；实测「笔趣阁ZWX」完整多页章节正文与「重抓当前章」、`/stats` 暗黑极夜与浅色纸感双主题 90 天趋势带/月份胶囊切换/单日点选与「今日」右上角标零贴边重叠、24 小时心流时段点击及离架书拦截，两轮真机排查收敛后 `adb logcat` 全程零异常崩溃。

@@ -65,4 +65,14 @@ extension ReaderSessionMediaOps on ReaderSessionController {
     window.clear();
     await loadChapter(targetIndex, charOffset: targetOffset);
   }
+
+  /// 强制忽略本地冷缓存并从网络重抓当前章节完整内容（用于洗掉旧版分页规则残留的残缺章节）
+  Future<void> reloadCurrentChapterFromNetwork() async {
+    if (_disposed || book == null || chapters.isEmpty) return;
+    final targetIndex = chapterIndex.clamp(0, chapters.length - 1);
+    final targetOffset = charAnchorOffset < 0 ? 0 : charAnchorOffset;
+    loader.invalidateBook(bookId);
+    window.clear();
+    await loadChapter(targetIndex, charOffset: targetOffset, forceRefresh: true);
+  }
 }

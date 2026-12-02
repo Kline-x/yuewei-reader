@@ -157,9 +157,12 @@ void main() {
       expect(find.text('累计总时长'), findsOneWidget);
       expect(find.text('0 分钟'), findsOneWidget);
       expect(find.text('近 90 天心流热力'), findsOneWidget);
+
+      await tester.drag(find.byType(ListView), const Offset(0, -240));
+      await tester.pumpAndSettle();
       expect(find.text('24 小时心流时段'), findsOneWidget);
 
-      await tester.drag(find.byType(ListView), const Offset(0, -500));
+      await tester.drag(find.byType(ListView), const Offset(0, -300));
       await tester.pumpAndSettle();
       expect(find.text('尚无单书阅读榜单'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -216,7 +219,7 @@ void main() {
       );
       await tester.pump();
       expect(find.text('1 小时'), findsOneWidget);
-      expect(find.text('黄金时段 08:00'), findsOneWidget);
+      expect(find.text('黄金时段 08:00', skipOffstage: false), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -260,24 +263,31 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('1 小时 40 分'), findsOneWidget);
-      expect(find.text('黄金时段 21:00'), findsOneWidget);
+      expect(find.text('今日 · '), findsOneWidget);
+      expect(find.text('0分'), findsOneWidget);
+      expect(find.text('60分+'), findsOneWidget);
+      for (final w in ['周一', '周二', '周三', '周四', '周五', '周六', '周日']) {
+        expect(find.text(w), findsOneWidget);
+      }
 
-      // 精准计算并点击热力图中今日格子（第 90 格）
-      final heatmapFinder = find.byKey(const Key('reading_heatmap_canvas'));
-      final heatmapRect = tester.getRect(heatmapFinder);
-      const cellGap = 3.5;
-      final cellSize = (heatmapRect.height - 6 * cellGap) / 7;
-      final firstDate = fixedNow.subtract(const Duration(days: 89));
-      final lastSlot = (firstDate.weekday - 1) + 89;
-      final todayOffset = Offset(
-        heatmapRect.left +
-            (lastSlot ~/ 7) * (cellSize + cellGap) +
-            cellSize * 0.5,
-        heatmapRect.top +
-            (lastSlot % 7) * (cellSize + cellGap) +
-            cellSize * 0.5,
+      // 切换上个月胶囊再切回 11 月，验证日期展示精准切换
+      await tester.tap(find.byKey(const Key('reading_heatmap_month_10')));
+      await tester.pump();
+      expect(find.byKey(const Key('reading_heatmap_day_2026_10_15')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('reading_heatmap_month_11')));
+      await tester.pump();
+
+      // 点击昨日 2026-11-26 再点回今日 2026-11-27
+      await tester.tap(find.byKey(const Key('reading_heatmap_day_2026_11_26')));
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('reading_heatmap_selected_info')),
+          matching: find.text('2026-11-26 · 10 分钟'),
+        ),
+        findsOneWidget,
       );
-      await tester.tapAt(todayOffset);
+      await tester.tap(find.byKey(const Key('reading_heatmap_day_2026_11_27')));
       await tester.pump();
       expect(
         find.descendant(
@@ -288,9 +298,10 @@ void main() {
       );
 
       // 点击 24 小时图表中的 21:00 柱条
-      final chartFinder = find.byKey(const Key('reading_hourly_canvas'));
+      final chartFinder = find.byKey(const Key('reading_hourly_canvas'), skipOffstage: false);
       await tester.ensureVisible(chartFinder);
       await tester.pumpAndSettle();
+      expect(find.text('黄金时段 21:00'), findsOneWidget);
       final chartRect = tester.getRect(chartFinder);
       await tester.tapAt(
           Offset(chartRect.left + (chartRect.width / 24.0) * 21.5, chartRect.center.dy));

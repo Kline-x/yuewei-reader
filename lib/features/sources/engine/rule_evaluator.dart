@@ -103,7 +103,11 @@ class RuleEvaluator {
   /// 解析并补全相对 URL
   static String resolveUrl(String baseUrl, String relative) {
     final rel = relative.trim();
-    if (rel.isEmpty) return '';
+    if (rel.isEmpty ||
+        rel.startsWith('#') ||
+        rel.toLowerCase().startsWith('javascript:')) {
+      return '';
+    }
     if (rel.startsWith('http://') || rel.startsWith('https://')) return rel;
     if (rel.startsWith('//')) {
       final scheme = baseUrl.startsWith('https') ? 'https:' : 'http:';

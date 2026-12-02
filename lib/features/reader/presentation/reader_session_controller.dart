@@ -166,12 +166,13 @@ class ReaderSessionController extends ChangeNotifier {
     int index, {
     int charOffset = 0,
     bool landOnLastPage = false,
+    bool forceRefresh = false,
   }) async {
     if (index < 0 || index >= chapters.length || book == null || _disposed) {
       return;
     }
     final reqId = ++_loadEpoch;
-    var loaded = loader.peekMemory(bookId, index);
+    var loaded = forceRefresh ? null : loader.peekMemory(bookId, index);
     if (loaded == null || loaded.isEmpty) {
       chapterIndex = index;
       paragraphs = const [];
@@ -186,6 +187,7 @@ class ReaderSessionController extends ChangeNotifier {
           ref: ref,
           book: book!,
           chapter: chapters[index],
+          forceRefresh: forceRefresh,
         );
       } catch (_) {
         if (_disposed || reqId != _loadEpoch) return;

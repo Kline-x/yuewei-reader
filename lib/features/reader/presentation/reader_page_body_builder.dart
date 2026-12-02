@@ -144,6 +144,7 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
       onOpenDownload: () => ReaderSheetsLauncher.openDownloadSheet(
         context: context, bookId: widget.bookId, bookTitle: _session.book?.title ?? '',
         totalChapters: _session.chapters.length, currentChapterIndex: _session.chapterIndex,
+        onReloadCurrentChapter: isLocalBook ? null : _session.reloadCurrentChapterFromNetwork,
         runWithGuard: _runWithSheetGuard,
       ),
       onJumpChapter: (idx) { _annCtrl.clearSelection(); _session.loadChapter(idx); },

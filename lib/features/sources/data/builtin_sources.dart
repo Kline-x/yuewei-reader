@@ -106,9 +106,13 @@ class BuiltinSources {
         item: '#list a',
         title: RuleField(attr: 'text'),
         url: RuleField(attr: 'href'),
+        nextPageUrl:
+            RuleField(selector: '#pages a.gr:contains(下一页)', attr: 'href'),
       ),
       chapter: ChapterRuleSpec(
         content: RuleField(selector: '.con', attr: 'html'),
+        nextPageUrl:
+            RuleField(selector: 'div.prenext a:contains(下一页)', attr: 'href'),
       ),
     ),
     BookSourceRule(

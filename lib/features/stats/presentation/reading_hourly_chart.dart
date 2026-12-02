@@ -53,47 +53,50 @@ class _ReadingHourlyChartState extends State<ReadingHourlyChart> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: SoftSpacing.sm,
-          runSpacing: SoftSpacing.xs,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.schedule_rounded, size: 16.0, color: tokens.accent),
-                const SizedBox(width: 6.0),
-                Text(
-                  widget.title,
-                  style: SoftTypography.cardTitle
-                      .copyWith(color: tokens.textPrimary),
-                ),
-              ],
-            ),
-            if (widget.peakHour != null)
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10.0, vertical: 3.0),
-                decoration: BoxDecoration(
-                  color: tokens.accentSoft,
-                  borderRadius: BorderRadius.circular(SoftRadius.pill),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.auto_awesome_rounded,
-                        size: 12.0, color: tokens.accent),
-                    const SizedBox(width: 4.0),
-                    Text(
-                      '黄金时段 ${widget.peakHour!.toString().padLeft(2, '0')}:00',
-                      style:
-                          SoftTypography.micro.copyWith(color: tokens.accent),
-                    ),
-                  ],
-                ),
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: SoftSpacing.sm,
+            runSpacing: SoftSpacing.xs,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.schedule_rounded, size: 16.0, color: tokens.accent),
+                  const SizedBox(width: 6.0),
+                  Text(
+                    widget.title,
+                    style: SoftTypography.cardTitle
+                        .copyWith(color: tokens.textPrimary),
+                  ),
+                ],
               ),
-          ],
+              if (widget.peakHour != null)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10.0, vertical: 3.0),
+                  decoration: BoxDecoration(
+                    color: tokens.accentSoft,
+                    borderRadius: BorderRadius.circular(SoftRadius.pill),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.auto_awesome_rounded,
+                          size: 12.0, color: tokens.accent),
+                      const SizedBox(width: 4.0),
+                      Text(
+                        '黄金时段 ${widget.peakHour!.toString().padLeft(2, '0')}:00',
+                        style:
+                            SoftTypography.micro.copyWith(color: tokens.accent),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
         const SizedBox(height: SoftSpacing.md),
         LayoutBuilder(

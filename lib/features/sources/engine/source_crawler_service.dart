@@ -227,11 +227,13 @@ class SourceCrawlerService {
 
       final HttpFetchResult nextRes;
       try {
-        nextRes = await httpClient.fetchText(
-          nextUrl,
+        nextRes = await SourceCrawlerHelpers.fetchPageWithRetry(
+          httpClient: httpClient,
+          url: nextUrl,
           referer: currentBase,
           charsetHint: src.charset,
           cancelToken: cancelToken,
+          maxRetries: 1,
         );
       } on DioException catch (e) {
         if (e.type == DioExceptionType.cancel) rethrow;
@@ -284,21 +286,14 @@ class SourceCrawlerService {
     var currentReferer = src.baseUrl;
 
     for (var page = 0; page < _maxChapterPages; page++) {
-      final HttpFetchResult res;
-      try {
-        res = await httpClient.fetchText(
-          currentUrl,
-          referer: currentReferer,
-          charsetHint: src.charset,
-          cancelToken: cancelToken,
-        );
-      } on DioException catch (e) {
-        if (page == 0 || e.type == DioExceptionType.cancel) rethrow;
-        break;
-      } catch (_) {
-        if (page == 0) rethrow;
-        break;
-      }
+      final res = await SourceCrawlerHelpers.fetchPageWithRetry(
+        httpClient: httpClient,
+        url: currentUrl,
+        referer: currentReferer,
+        charsetHint: src.charset,
+        cancelToken: cancelToken,
+        maxRetries: page == 0 ? 0 : 2,
+      );
 
       final pageBase = res.finalUrl.isNotEmpty ? res.finalUrl : currentUrl;
       if (page == 0) {

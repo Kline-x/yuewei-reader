@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import '../../../design_system/components/ambient_background.dart';
 import '../../../design_system/components/empty_error_view.dart';
 import '../../../design_system/components/soft_card.dart';
@@ -181,6 +182,7 @@ class _ReadingStatsPageState extends State<ReadingStatsPage> {
       backgroundColor: tokens.card,
       onRefresh: _reload,
       child: ListView(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600.0),
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.fromLTRB(SoftSpacing.xl, SoftSpacing.sm, SoftSpacing.xl, bottomPad),
         children: [

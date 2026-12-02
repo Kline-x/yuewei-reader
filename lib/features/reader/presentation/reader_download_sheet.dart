@@ -19,12 +19,14 @@ class ReaderDownloadSheet extends ConsumerStatefulWidget {
     required this.bookTitle,
     required this.totalChapters,
     required this.currentChapterIndex,
+    this.onReloadCurrentChapter,
   });
 
   final String bookId;
   final String bookTitle;
   final int totalChapters;
   final int currentChapterIndex;
+  final Future<void> Function()? onReloadCurrentChapter;
 
   static Future<void> show(
     BuildContext context, {
@@ -32,6 +34,7 @@ class ReaderDownloadSheet extends ConsumerStatefulWidget {
     required String bookTitle,
     required int totalChapters,
     required int currentChapterIndex,
+    Future<void> Function()? onReloadCurrentChapter,
   }) {
     return SoftBottomSheet.show(
       context,
@@ -44,6 +47,7 @@ class ReaderDownloadSheet extends ConsumerStatefulWidget {
         bookTitle: bookTitle,
         totalChapters: totalChapters,
         currentChapterIndex: currentChapterIndex,
+        onReloadCurrentChapter: onReloadCurrentChapter,
       ),
     );
   }
@@ -238,6 +242,20 @@ class _ReaderDownloadSheetState extends ConsumerState<ReaderDownloadSheet> {
                   ),
                 ],
               ),
+              if (widget.onReloadCurrentChapter != null) ...[
+                const SizedBox(height: SoftSpacing.md),
+                SoftButton(
+                  label: '重抓当前章（刷新完整内容）',
+                  icon: Icons.refresh_rounded,
+                  tone: SoftButtonTone.tonal,
+                  expand: true,
+                  onPressed: () {
+                    AppFeedback.showToast(context, '正在重新抓取当前章节…');
+                    Navigator.of(context).maybePop();
+                    unawaited(widget.onReloadCurrentChapter!());
+                  },
+                ),
+              ],
             ],
           ),
         );

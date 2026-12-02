@@ -1,4 +1,6 @@
+import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html_parser;
+import '../../../core/network/app_http_client.dart';
 import '../domain/book_match_models.dart';
 import '../domain/book_source_rule.dart';
 import 'book_metadata_sanitizer.dart';
@@ -144,5 +146,45 @@ class SourceCrawlerHelpers {
   static bool isValidHttpUrl(String url) {
     if (url.isEmpty || url.contains(RegExp(r'\s'))) return false;
     return url.startsWith('http://') || url.startsWith('https://');
+  }
+
+  /// 分页抓取带瞬态重试（排除主动取消，防止后续分页偶发超时导致半章截断）
+  static Future<HttpFetchResult> fetchPageWithRetry({
+    required AppHttpClient httpClient,
+    required String url,
+    required String referer,
+    required String charsetHint,
+    CancelToken? cancelToken,
+    int maxRetries = 2,
+    Duration retryDelay = const Duration(milliseconds: 350),
+  }) async {
+    Object? lastError;
+    for (var attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        return await httpClient.fetchText(
+          url,
+          referer: referer,
+          charsetHint: charsetHint,
+          cancelToken: cancelToken,
+        );
+      } on DioException catch (e) {
+        if (e.type == DioExceptionType.cancel || cancelToken?.isCancelled == true) {
+          rethrow;
+        }
+        lastError = e;
+      } catch (e) {
+        lastError = e;
+      }
+      if (attempt < maxRetries) {
+        await Future<void>.delayed(retryDelay);
+        if (cancelToken?.isCancelled == true) {
+          throw DioException.requestCancelled(
+            requestOptions: RequestOptions(path: url),
+            reason: 'cancelled',
+          );
+        }
+      }
+    }
+    throw lastError ?? StateError('分页加载失败: $url');
   }
 }

@@ -94,6 +94,7 @@ class ReaderSheetsLauncher {
     required String bookTitle,
     required int totalChapters,
     required int currentChapterIndex,
+    Future<void> Function()? onReloadCurrentChapter,
     required Future<void> Function(Future<void> Function() task) runWithGuard,
   }) {
     return runWithGuard(
@@ -103,6 +104,7 @@ class ReaderSheetsLauncher {
         bookTitle: bookTitle,
         totalChapters: totalChapters,
         currentChapterIndex: currentChapterIndex,
+        onReloadCurrentChapter: onReloadCurrentChapter,
       ),
     );
   }

@@ -71,18 +71,23 @@ class ReaderChapterLoader {
     required WidgetRef ref,
     required Book book,
     required Chapter chapter,
+    bool forceRefresh = false,
   }) async {
-    final memHit = peekMemory(book.id, chapter.chapterIndex);
-    if (memHit != null) return memHit;
+    if (!forceRefresh) {
+      final memHit = peekMemory(book.id, chapter.chapterIndex);
+      if (memHit != null) return memHit;
+
+      final fileStore = ref.read(chapterFileStoreProvider);
+      final cached = await fileStore.readChapter(book.id, chapter.chapterIndex);
+      if (cached != null) {
+        final parsed = pipeline.parseCachedText(cached);
+        final transformed = await _applyReadTransforms(ref, book.id, parsed);
+        _putMemory(book.id, chapter.chapterIndex, transformed);
+        return transformed;
+      }
+    }
 
     final fileStore = ref.read(chapterFileStoreProvider);
-    final cached = await fileStore.readChapter(book.id, chapter.chapterIndex);
-    if (cached != null) {
-      final parsed = pipeline.parseCachedText(cached);
-      final transformed = await _applyReadTransforms(ref, book.id, parsed);
-      _putMemory(book.id, chapter.chapterIndex, transformed);
-      return transformed;
-    }
 
     final rule = await ref.read(sourceRepositoryProvider).getRuleById(book.sourceId);
     if (rule == null) throw StateError('当前书源配置不存在');

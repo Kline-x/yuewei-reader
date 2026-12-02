@@ -1,11 +1,11 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../design_system/tokens/soft_metrics.dart';
 import '../../../design_system/tokens/soft_tokens.dart';
 import '../domain/reading_stats_aggregator.dart';
 import '../domain/reading_stats_models.dart';
+import 'reading_heatmap_painter.dart';
 
-/// 近 90 天阅读心流热力图组件（7 行周一~周日横向网格 + 5 级柔雅色阶 + 点选明细）
+/// 近 90 天阅读心流热力图（90 天趋势概览 + 月份切换 + 标准 周一~周日 全标注日历大格）
 class ReadingHeatmapWidget extends StatefulWidget {
   const ReadingHeatmapWidget({
     super.key,
@@ -19,318 +19,325 @@ class ReadingHeatmapWidget extends StatefulWidget {
   final String title;
 
   /// 根据热力等级与主题令牌生成 5 级柔雅色阶（适配明/暗全套意境色盘）
-  static Color colorForLevel(SoftTokens tokens, int level) {
-    switch (level.clamp(0, 4)) {
-      case 0:
-        return tokens.surface;
-      case 1:
-        return Color.lerp(tokens.surface, tokens.accent, 0.28)!;
-      case 2:
-        return Color.lerp(tokens.surface, tokens.accent, 0.50)!;
-      case 3:
-        return Color.lerp(tokens.surface, tokens.accent, 0.74)!;
-      case 4:
-      default:
-        return tokens.accent;
-    }
-  }
+  static Color colorForLevel(SoftTokens tokens, int level) =>
+      heatmapColorForLevel(tokens, level);
 
   @override
   State<ReadingHeatmapWidget> createState() => _ReadingHeatmapWidgetState();
 }
 
 class _ReadingHeatmapWidgetState extends State<ReadingHeatmapWidget> {
-  static const double _axisWidth = 18.0;
-  static const double _axisGap = 6.0;
-  static const double _cellGap = 3.5;
-  static const List<String> _weekdayLabels = ['一', '', '三', '', '五', '', '日'];
+  static const List<String> _weekHeaders = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
+  late List<CalendarMonthGroup> _groups;
+  int _activeGroupIdx = 0;
   int? _selectedIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFromCells(resetSelection: true);
+  }
 
   @override
   void didUpdateWidget(covariant ReadingHeatmapWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_selectedIndex != null && _selectedIndex! >= widget.cells.length) {
-      _selectedIndex = null;
+    if (oldWidget.cells != widget.cells) {
+      _syncFromCells(
+        resetSelection: _selectedIndex == null || _selectedIndex! >= widget.cells.length,
+      );
     }
   }
 
-  void _handleTap({
-    required Offset localPos,
-    required int firstOffset,
-    required int weekCount,
-    required double cellSize,
-  }) {
-    if (widget.cells.isEmpty || weekCount <= 0) return;
-    final pitch = cellSize + _cellGap;
-    final col = ((localPos.dx + _cellGap * 0.5) / pitch)
+  void _syncFromCells({required bool resetSelection}) {
+    _groups = buildCalendarMonthGroups(widget.cells);
+    if (_groups.isEmpty) {
+      _activeGroupIdx = 0;
+      _selectedIndex = null;
+      return;
+    }
+    if (resetSelection || _activeGroupIdx >= _groups.length) {
+      _activeGroupIdx = _groups.length - 1;
+    }
+    if (resetSelection) {
+      _selectedIndex = widget.cells.length - 1;
+    } else if (_selectedIndex != null && _selectedIndex! >= widget.cells.length) {
+      _selectedIndex = widget.cells.length - 1;
+    }
+  }
+
+  void _selectMonthGroup(int groupIdx) {
+    if (groupIdx < 0 || groupIdx >= _groups.length) return;
+    final group = _groups[groupIdx];
+    int? targetIdx;
+    for (final day in group.days.reversed) {
+      if (day.inWindow && (day.cell?.durationSeconds ?? 0) > 0) {
+        targetIdx = day.cellIndex;
+        break;
+      }
+    }
+    targetIdx ??= group.windowEndIndex;
+    setState(() {
+      _activeGroupIdx = groupIdx;
+      _selectedIndex = targetIdx;
+    });
+  }
+
+  void _selectDay(CalendarHeatDay day) {
+    if (!day.inWindow || day.cellIndex == null || day.cell == null) return;
+    setState(() => _selectedIndex = day.cellIndex);
+    widget.onCellTap?.call(day.cell!);
+  }
+
+  void _handleTrendTap(Offset localPos, double width) {
+    if (widget.cells.isEmpty || width <= 0) return;
+    final idx = ((localPos.dx / width) * widget.cells.length)
         .floor()
-        .clamp(0, weekCount - 1);
-    final row = ((localPos.dy + _cellGap * 0.5) / pitch).floor().clamp(0, 6);
-    final index = col * 7 + row - firstOffset;
-    if (index < 0 || index >= widget.cells.length) return;
-    setState(() => _selectedIndex = index);
-    widget.onCellTap?.call(widget.cells[index]);
+        .clamp(0, widget.cells.length - 1);
+    final tappedDate = widget.cells[idx].date;
+    final gIdx = _groups.indexWhere(
+      (g) => g.year == tappedDate.year && g.month == tappedDate.month,
+    );
+    setState(() {
+      if (gIdx >= 0) _activeGroupIdx = gIdx;
+      _selectedIndex = idx;
+    });
+    widget.onCellTap?.call(widget.cells[idx]);
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = SoftTokens.of(context);
     final cells = widget.cells;
-    final activeInWindow =
-        cells.where((cell) => cell.durationSeconds > 0).length;
-    final selectedCell = (_selectedIndex != null &&
-            _selectedIndex! >= 0 &&
-            _selectedIndex! < cells.length)
-        ? cells[_selectedIndex!]
-        : null;
+    final activeInWindow = cells.where((c) => c.durationSeconds > 0).length;
+    final selectedCell =
+        (_selectedIndex != null && _selectedIndex! >= 0 && _selectedIndex! < cells.length)
+            ? cells[_selectedIndex!]
+            : null;
+    final isToday = selectedCell != null && _selectedIndex == cells.length - 1;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: SoftSpacing.sm,
-          runSpacing: SoftSpacing.xs,
-          children: [
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.calendar_view_week_rounded,
-                  size: 16.0, color: tokens.accent),
-              const SizedBox(width: 6.0),
-              Text(widget.title,
-                  style: SoftTypography.cardTitle
-                      .copyWith(color: tokens.textPrimary)),
-            ]),
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10.0, vertical: 3.0),
-              decoration: BoxDecoration(
-                color: tokens.accentSoft,
-                borderRadius: BorderRadius.circular(SoftRadius.pill),
-              ),
-              child: Text('活跃 $activeInWindow 天',
-                  style: SoftTypography.micro.copyWith(color: tokens.accent)),
-            ),
-          ],
-        ),
-        const SizedBox(height: SoftSpacing.md),
-        if (cells.isEmpty)
+        _buildHeader(tokens, activeInWindow, cells.length),
+        const SizedBox(height: SoftSpacing.sm),
+        if (cells.isEmpty || _groups.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: SoftSpacing.lg),
-            child: Text('暂无近 90 天热力数据',
-                style: SoftTypography.caption
-                    .copyWith(color: tokens.textTertiary)),
+            child: Text('暂无近 90 天热力数据', style: SoftTypography.caption.copyWith(color: tokens.textTertiary)),
           )
-        else
-          _buildGrid(tokens, cells),
-        const SizedBox(height: SoftSpacing.md),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: SoftSpacing.sm,
-          runSpacing: SoftSpacing.xs,
-          children: [
-            _buildSelectionHint(tokens, selectedCell),
-            _buildLegend(tokens),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildGrid(SoftTokens tokens, List<DailyHeatmapCell> cells) {
-    final firstOffset = cells.first.date.weekday - 1;
-    final weekCount = ((firstOffset + cells.length) / 7).ceil();
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final availGridW =
-            math.max(100.0, constraints.maxWidth - _axisWidth - _axisGap);
-        final rawSize =
-            (availGridW - _cellGap * math.max(0, weekCount - 1)) / weekCount;
-        final cellSize = rawSize.clamp(9.0, 20.0);
-        final gridWidth =
-            weekCount * cellSize + math.max(0, weekCount - 1) * _cellGap;
-        final gridHeight = 7 * cellSize + 6 * _cellGap;
-
-        final canvasWidget = GestureDetector(
-          key: const Key('reading_heatmap_canvas'),
-          behavior: HitTestBehavior.opaque,
-          onTapUp: (details) => _handleTap(
-            localPos: details.localPosition,
-            firstOffset: firstOffset,
-            weekCount: weekCount,
-            cellSize: cellSize,
-          ),
-          child: RepaintBoundary(
-            child: CustomPaint(
-              size: Size(gridWidth, gridHeight),
-              painter: _HeatmapGridPainter(
-                cells: cells,
-                firstOffset: firstOffset,
-                cellSize: cellSize,
-                gap: _cellGap,
-                selectedIndex: _selectedIndex,
-                tokens: tokens,
-              ),
-            ),
-          ),
-        );
-
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: _axisWidth,
-              child: Column(
-                children: List.generate(7, (row) {
-                  final label = _weekdayLabels[row];
-                  return Container(
-                    height: cellSize,
-                    margin: EdgeInsets.only(bottom: row < 6 ? _cellGap : 0.0),
-                    alignment: Alignment.centerRight,
-                    child: label.isEmpty
-                        ? null
-                        : Text(
-                            label,
-                            style: SoftTypography.micro.copyWith(
-                              color: tokens.textTertiary,
-                              fontSize: 9.5,
-                              height: 1.0,
-                            ),
-                          ),
-                  );
-                }),
-              ),
-            ),
-            const SizedBox(width: _axisGap),
-            Expanded(
-              child: gridWidth <= availGridW + 0.5
-                  ? Align(alignment: Alignment.centerLeft, child: canvasWidget)
-                  : SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: canvasWidget,
-                    ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildSelectionHint(SoftTokens tokens, DailyHeatmapCell? cell) {
-    if (cell == null) {
-      return Text('点击方格查看当天日期与时长',
-          style: SoftTypography.caption.copyWith(color: tokens.textTertiary));
-    }
-    final d = cell.date;
-    final dateText =
-        '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-    final dur =
-        ReadingStatsAggregator.formatCompactMinutes(cell.durationSeconds);
-    return Container(
-      key: const Key('reading_heatmap_selected_info'),
-      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(SoftRadius.pill),
-        border: Border.all(color: tokens.borderSubtle, width: 0.8),
-      ),
-      child: Text(
-        '$dateText · $dur',
-        style: SoftTypography.caption.copyWith(
-          color: tokens.textPrimary,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLegend(SoftTokens tokens) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('少',
-            style: SoftTypography.micro.copyWith(color: tokens.textTertiary)),
-        const SizedBox(width: 5.0),
-        for (var level = 0; level <= 4; level++) ...[
-          Container(
-            width: 10.0,
-            height: 10.0,
-            decoration: BoxDecoration(
-              color: ReadingHeatmapWidget.colorForLevel(tokens, level),
-              borderRadius: BorderRadius.circular(3.0),
-              border: Border.all(color: tokens.borderSubtle, width: 0.5),
-            ),
-          ),
-          if (level < 4) const SizedBox(width: 3.0),
+        else ...[
+          _buildMiniTrendStrip(tokens, cells),
+          const SizedBox(height: SoftSpacing.sm),
+          _buildMonthTabs(tokens),
+          const SizedBox(height: SoftSpacing.sm),
+          _buildWeekdayHeader(tokens),
+          const SizedBox(height: 4.0),
+          _buildMonthCalendarGrid(tokens, _groups[_activeGroupIdx]),
         ],
-        const SizedBox(width: 5.0),
-        Text('多',
-            style: SoftTypography.micro.copyWith(color: tokens.textTertiary)),
+        const SizedBox(height: SoftSpacing.md),
+        _buildFooter(tokens, selectedCell, isToday: isToday),
       ],
     );
   }
-}
 
-class _HeatmapGridPainter extends CustomPainter {
-  const _HeatmapGridPainter({
-    required this.cells,
-    required this.firstOffset,
-    required this.cellSize,
-    required this.gap,
-    required this.selectedIndex,
-    required this.tokens,
-  });
-
-  final List<DailyHeatmapCell> cells;
-  final int firstOffset;
-  final double cellSize;
-  final double gap;
-  final int? selectedIndex;
-  final SoftTokens tokens;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final radius = Radius.circular((cellSize * 0.24).clamp(2.5, 4.5));
-    final fillPaint = Paint()..style = PaintingStyle.fill;
-    final subtleBorderPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.6
-      ..color = tokens.borderSubtle;
-    final selectedBorderPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
-      ..color = tokens.textPrimary;
-
-    for (var i = 0; i < cells.length; i++) {
-      final slot = firstOffset + i;
-      final col = slot ~/ 7;
-      final row = slot % 7;
-      final rect = Rect.fromLTWH(
-        col * (cellSize + gap),
-        row * (cellSize + gap),
-        cellSize,
-        cellSize,
-      );
-      final rrect = RRect.fromRectAndRadius(rect, radius);
-      fillPaint.color =
-          ReadingHeatmapWidget.colorForLevel(tokens, cells[i].level);
-      canvas.drawRRect(rrect, fillPaint);
-      canvas.drawRRect(
-        rrect,
-        selectedIndex == i ? selectedBorderPaint : subtleBorderPaint,
-      );
-    }
+  Widget _buildHeader(SoftTokens tokens, int activeDays, int totalDays) {
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: SoftSpacing.sm,
+        runSpacing: SoftSpacing.xs,
+        children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.calendar_month_rounded, size: 16.0, color: tokens.accent),
+            const SizedBox(width: 6.0),
+            Text(widget.title, style: SoftTypography.cardTitle.copyWith(color: tokens.textPrimary)),
+          ]),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 3.0),
+            decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: BorderRadius.circular(SoftRadius.pill)),
+            child: Text('近$totalDays天 · 活跃 $activeDays 天', style: SoftTypography.micro.copyWith(color: tokens.accent)),
+          ),
+        ],
+      ),
+    );
   }
 
-  @override
-  bool shouldRepaint(covariant _HeatmapGridPainter oldDelegate) {
-    return oldDelegate.cells != cells ||
-        oldDelegate.firstOffset != firstOffset ||
-        oldDelegate.cellSize != cellSize ||
-        oldDelegate.selectedIndex != selectedIndex ||
-        oldDelegate.tokens != tokens;
+  Widget _buildMiniTrendStrip(SoftTokens tokens, List<DailyHeatmapCell> cells) {
+    final activeGroup = _groups[_activeGroupIdx];
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0),
+      decoration: BoxDecoration(
+        color: tokens.surface.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(10.0),
+      ),
+      child: LayoutBuilder(builder: (context, constraints) {
+        final w = constraints.maxWidth.clamp(80.0, 2000.0);
+        return GestureDetector(
+          key: const Key('reading_heatmap_trend_strip'),
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (d) => _handleTrendTap(d.localPosition, w),
+          child: CustomPaint(
+            size: Size(w, 15.0),
+            painter: HeatmapMiniTrendPainter(
+              cells: cells,
+              highlightStart: activeGroup.windowStartIndex,
+              highlightEnd: activeGroup.windowEndIndex,
+              selectedIndex: _selectedIndex,
+              tokens: tokens,
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _buildMonthTabs(SoftTokens tokens) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(children: [
+        for (var i = 0; i < _groups.length; i++) ...[
+          if (i > 0) const SizedBox(width: 6.0),
+          _buildMonthChip(tokens, i, _groups[i]),
+        ],
+      ]),
+    );
+  }
+
+  Widget _buildMonthChip(SoftTokens tokens, int idx, CalendarMonthGroup group) {
+    final selected = idx == _activeGroupIdx;
+    final label = group.activeDays > 0 ? '${group.label} · ${group.activeDays}天' : group.label;
+    return InkWell(
+      key: Key('reading_heatmap_month_${group.month}'),
+      borderRadius: BorderRadius.circular(SoftRadius.pill),
+      onTap: () => _selectMonthGroup(idx),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0),
+        decoration: BoxDecoration(
+          color: selected ? tokens.accentSoft : tokens.surface.withValues(alpha: 0.7),
+          borderRadius: BorderRadius.circular(SoftRadius.pill),
+          border: Border.all(color: selected ? tokens.accent.withValues(alpha: 0.55) : Colors.transparent, width: 0.9),
+        ),
+        child: Text(
+          label,
+          style: SoftTypography.micro.copyWith(
+            color: selected ? tokens.accent : tokens.textSecondary,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWeekdayHeader(SoftTokens tokens) {
+    return Row(children: [
+      for (final label in _weekHeaders)
+        Expanded(
+          child: Center(child: Text(label, style: SoftTypography.micro.copyWith(color: tokens.textTertiary, fontSize: 10.5))),
+        ),
+    ]);
+  }
+
+  Widget _buildMonthCalendarGrid(SoftTokens tokens, CalendarMonthGroup group) {
+    return Column(
+      key: const Key('reading_heatmap_canvas'),
+      children: [
+        for (var row = 0; row < group.rowCount; row++) ...[
+          if (row > 0) const SizedBox(height: 4.0),
+          Row(children: [
+            for (var col = 0; col < 7; col++) ...[
+              if (col > 0) const SizedBox(width: 4.0),
+              Expanded(child: _buildCalendarSlot(tokens, group, row * 7 + col)),
+            ],
+          ]),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildCalendarSlot(SoftTokens tokens, CalendarMonthGroup group, int slot) {
+    final dayIdx = slot - group.leadingEmptyCount;
+    if (dayIdx < 0 || dayIdx >= group.days.length) return const SizedBox(height: 26.0);
+    final day = group.days[dayIdx];
+    if (!day.inWindow || day.cell == null) {
+      return SizedBox(
+        height: 26.0,
+        child: Center(
+          child: Text('${day.date.day}', style: SoftTypography.micro.copyWith(color: tokens.textTertiary.withValues(alpha: 0.35), fontSize: 11.0)),
+        ),
+      );
+    }
+
+    final level = day.cell!.level;
+    final isSelected = _selectedIndex == day.cellIndex;
+    final bg = heatmapColorForLevel(tokens, level);
+    final isDarkFill = ThemeData.estimateBrightnessForColor(bg) == Brightness.dark;
+    final numColor = level >= 2
+        ? (isDarkFill ? Colors.white : const Color(0xFF0E2019))
+        : (level == 1 ? tokens.textPrimary : tokens.textSecondary);
+
+    return GestureDetector(
+      key: Key('reading_heatmap_day_${day.date.year}_${day.date.month}_${day.date.day}'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _selectDay(day),
+      child: Container(
+        height: 26.0,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(8.0),
+          border: isSelected ? Border.all(color: tokens.textPrimary, width: 1.5) : null,
+        ),
+        child: Stack(alignment: Alignment.center, children: [
+          Text(
+            '${day.date.day}',
+            style: SoftTypography.caption.copyWith(
+              color: numColor, fontSize: 12.0, fontWeight: day.isToday || level > 0 ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+          if (day.isToday)
+            Positioned(
+              top: 3.5,
+              right: 4.5,
+              child: Container(
+                width: 4.5, height: 4.5,
+                decoration: BoxDecoration(color: level >= 3 ? numColor : tokens.accent, shape: BoxShape.circle),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _buildFooter(SoftTokens tokens, DailyHeatmapCell? cell, {required bool isToday}) {
+    final info = cell == null
+        ? Text('暂无统计记录', style: SoftTypography.caption.copyWith(color: tokens.textTertiary))
+        : Container(
+            key: const Key('reading_heatmap_selected_info'),
+            padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0),
+            decoration: BoxDecoration(color: tokens.surface, borderRadius: BorderRadius.circular(SoftRadius.pill)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (isToday) Text('今日 · ', style: SoftTypography.micro.copyWith(color: tokens.accent, fontWeight: FontWeight.w700)),
+              Text(
+                '${cell.date.year}-${cell.date.month.toString().padLeft(2, '0')}-${cell.date.day.toString().padLeft(2, '0')} · ${ReadingStatsAggregator.formatCompactMinutes(cell.durationSeconds)}',
+                style: SoftTypography.caption.copyWith(color: tokens.textPrimary, fontWeight: FontWeight.w600),
+              ),
+            ]),
+          );
+    final legend = Row(mainAxisSize: MainAxisSize.min, children: [
+      Text('0分', style: SoftTypography.micro.copyWith(color: tokens.textTertiary)),
+      const SizedBox(width: 5.0),
+      for (var level = 0; level <= 4; level++) ...[
+        Container(width: 10.0, height: 10.0, decoration: BoxDecoration(color: heatmapColorForLevel(tokens, level), borderRadius: BorderRadius.circular(3.0))),
+        if (level < 4) const SizedBox(width: 3.0),
+      ],
+      const SizedBox(width: 5.0),
+      Text('60分+', style: SoftTypography.micro.copyWith(color: tokens.textTertiary)),
+    ]);
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: SoftSpacing.sm, runSpacing: SoftSpacing.xs, children: [info, legend]),
+    );
   }
 }
