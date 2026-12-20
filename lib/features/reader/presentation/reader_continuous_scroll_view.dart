@@ -77,14 +77,16 @@ class ReaderContinuousScrollViewState extends State<ReaderContinuousScrollView> 
     _tracker.initAnchor(widget.blocks, widget.initialCharOffset);
     _ctrl.addListener(_handleScroll);
     final cmd = widget.scrollJumpCommand;
+    final hasTargetBlock = widget.blocks.any((b) => b.chapterIndex == cmd.chapterIndex);
     _tracker.pendingJump = cmd.landOnEnd
         ? cmd
         : ScrollJumpCommand(
             token: cmd.token,
-            chapterIndex: widget.blocks.isNotEmpty
-                ? widget.blocks.first.chapterIndex
-                : cmd.chapterIndex,
-            charOffset: widget.initialCharOffset,
+            chapterIndex: hasTargetBlock
+                ? cmd.chapterIndex
+                : (widget.blocks.isNotEmpty ? widget.blocks.first.chapterIndex : cmd.chapterIndex),
+            charOffset: cmd.token > 0 && hasTargetBlock ? cmd.charOffset : widget.initialCharOffset,
+            animate: hasTargetBlock ? cmd.animate : false,
           );
     WidgetsBinding.instance.addPostFrameCallback((_) => _flushPendingJump());
   }
@@ -122,12 +124,14 @@ class ReaderContinuousScrollViewState extends State<ReaderContinuousScrollView> 
     );
     if (needReanchor) WidgetsBinding.instance.addPostFrameCallback((_) => _applyRelayoutReanchor());
     if (!_tracker.didInitialJump && widget.blocks.isNotEmpty) {
-      final first = widget.blocks.first;
-      final layout = _tracker.layouts[first.chapterIndex];
+      final cmd = widget.scrollJumpCommand;
+      final target = widget.blocks.firstWhere((b) => b.chapterIndex == cmd.chapterIndex, orElse: () => widget.blocks.first);
+      final layout = _tracker.layouts[target.chapterIndex];
       if (layout != null) {
-        final localY = widget.scrollJumpCommand.landOnEnd
+        final off = (cmd.token > 0 && target.chapterIndex == cmd.chapterIndex) ? cmd.charOffset : widget.initialCharOffset;
+        final localY = cmd.landOnEnd
             ? ReaderScrollLayout.computeLandOnEndLocalY(layout, widget.config)
-            : ReaderScrollLayout.offsetForChar(layout, first.paragraphs, widget.initialCharOffset);
+            : ReaderScrollLayout.offsetForChar(layout, target.paragraphs, off);
         _activeChapterProgress = ReaderScrollLayout.displayProgressAtLocalY(layout, localY, widget.config);
       }
     }

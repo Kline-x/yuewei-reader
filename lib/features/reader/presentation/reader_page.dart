@@ -12,6 +12,8 @@ import '../../../design_system/feedback/app_feedback.dart';
 import '../../sync/webdav_auto_sync_scheduler.dart';
 import '../../tts/tts_controller.dart';
 import '../domain/annotation_styles.dart';
+import '../domain/chinese_variant_converter.dart';
+import '../domain/purge_rule_repository.dart';
 import '../engine/chapter_media_protocol.dart';
 import '../engine/page_models.dart';
 import '../engine/reader_page_slot.dart';
@@ -216,25 +218,40 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     _annCtrl.clearSelection();
     final isScroll =
         ref.read(readerSettingsProvider).turnMode == PageTurnMode.scroll;
-    final inLoadedBlocks = isScroll &&
+    final sameChapterInBlocks = isScroll &&
         !_session.loading &&
         _session.errorMsg == null &&
+        chapterIndex == _session.chapterIndex &&
         _session.scrollBlocks.any((b) => b.chapterIndex == chapterIndex);
+    final expectedSeq = _session.jumpSequence + 1;
     await _session.jumpToLocation(
       chapterIndex,
       charOffset,
       animateScroll: animate,
-      emitScrollCommand: !inLoadedBlocks,
+      emitScrollCommand: !sameChapterInBlocks,
     );
-    if (inLoadedBlocks && mounted) {
+    if (sameChapterInBlocks &&
+        mounted &&
+        _session.jumpSequence == expectedSeq &&
+        !_session.loading &&
+        _session.errorMsg == null &&
+        _session.chapterIndex == chapterIndex) {
       _pagerKey.currentState
           ?.scrollToLocation(chapterIndex, charOffset, animate: animate);
     }
   }
 
-  Future<void> _jumpToBookmarkOrHit(int chapterIndex, int charOffset) async {
+  Future<void> _jumpToBookmark(int listIndex, int charOffset) async {
+    if (listIndex < 0 || listIndex >= _session.chapters.length) return;
     _setMenuVisible(false);
-    await _locateReader(chapterIndex, charOffset);
+    await _locateReader(listIndex, charOffset);
+  }
+
+  Future<void> _jumpToSearchHit(int chapterKey, int charOffset) async {
+    final targetIdx = _resolveChapterListIndex(chapterKey);
+    if (targetIdx < 0) return;
+    _setMenuVisible(false);
+    await _locateReader(targetIdx, charOffset);
   }
 
   Future<void> _handleSourceSwitched({
@@ -296,6 +313,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                       }
                     },
                     child: Scaffold(
+                      resizeToAvoidBottomInset: false,
                       backgroundColor: paper.background,
                       body: LayoutBuilder(
                         builder: (context, constraints) => _buildBody(

@@ -1,6 +1,6 @@
 part of 'reader_page.dart';
 
-/// 阅读器主视口与功能面板回调装配子模块（确保 reader_page.dart 与本文件均 ≤ 335 行）
+/// 阅读器主视口与功能面板回调装配子模块（确保 reader_page.dart 与本文件均 ≤ 350 行）
 extension _ReaderPageBodyBuilder on _ReaderPageState {
   Widget _buildBody({
     required BuildContext context,
@@ -119,7 +119,11 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
         ),
       ),
       onCopySelection: _handleCopySelection,
-      onBack: () => Navigator.of(context).maybePop(),
+      onBack: () {
+        _annCtrl.clearSelection();
+        final nav = Navigator.of(context);
+        if (nav.canPop()) nav.pop();
+      },
       onTapTts: () => ReaderTtsBinding.onTapHeadphone(
         context: context, ttsState: tts, ttsNotifier: _ttsNotifier, session: _session,
         currentItem: slots.current, isScrollMode: isScrollMode,
@@ -148,19 +152,26 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
         runWithGuard: _runWithSheetGuard,
       ),
       onJumpChapter: (idx) { _annCtrl.clearSelection(); _session.loadChapter(idx); },
-      onOpenCatalog: () => ReaderSheetsLauncher.openCatalogSheet(
-        context: context, chapters: _session.chapters, currentChapterIndex: _session.chapterIndex,
-        onSelectChapter: (idx) => _session.loadChapter(idx), runWithGuard: _runWithSheetGuard,
-      ),
+      onOpenCatalog: () {
+        final cur = (_session.chapterIndex >= 0 && _session.chapterIndex < _session.chapters.length)
+            ? _session.chapters[_session.chapterIndex].chapterIndex
+            : _session.chapterIndex;
+        unawaited(ReaderSheetsLauncher.openCatalogSheet(
+          context: context, chapters: _session.chapters, currentChapterIndex: cur,
+          onSelectChapter: _jumpToChapterFromCatalog, runWithGuard: _runWithSheetGuard,
+        ));
+      },
       onOpenBookmarks: () => ReaderSheetsLauncher.openBookmarkSheet(
         context: context, db: _session.db, bookId: widget.bookId, currentChapterIndex: _session.chapterIndex,
-        onSelectBookmark: _jumpToBookmarkOrHit, runWithGuard: _runWithSheetGuard,
+        onSelectBookmark: _jumpToBookmark, runWithGuard: _runWithSheetGuard,
         bookTitle: resolvedTitle, bookAuthor: resolvedAuthor,
       ),
       onOpenSearch: () => ReaderSheetsLauncher.openInBookSearchSheet(
         context: context, bookId: widget.bookId, chapters: _session.chapters,
         fileStore: ref.read(chapterFileStoreProvider), isLocalBook: isLocalBook,
-        onSelectHit: _jumpToBookmarkOrHit, runWithGuard: _runWithSheetGuard,
+        chineseVariant: settings.chineseVariant, loadChineseVariant: _resolveSearchVariant,
+        loadPurgeRules: () => PurgeRuleRepository(db: _session.db).loadActiveRules(bookId: widget.bookId),
+        onSelectHit: _jumpToSearchHit, runWithGuard: _runWithSheetGuard,
       ),
       onToggleDark: () => ref.read(readerSettingsProvider.notifier).toggleDarkQuick(systemBrightness: systemBrightness),
       onOpenTypography: () => ReaderSheetsLauncher.openTypographySheet(
@@ -171,6 +182,27 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
         bookTitle: resolvedTitle,
       ),
     );
+  }
+
+  Future<ChineseVariantMode> _resolveSearchVariant() async {
+    final notifier = ref.read(readerSettingsProvider.notifier);
+    if (notifier.hasResolvedVariant) return ref.read(readerSettingsProvider).chineseVariant;
+    return ChineseVariantMode.fromName(await _session.db.getPreference(kPrefChineseVariantMode));
+  }
+
+  int _resolveChapterListIndex(int chapterKey) {
+    final chapters = _session.chapters;
+    if (chapterKey >= 0 && chapterKey < chapters.length && chapters[chapterKey].chapterIndex == chapterKey) {
+      return chapterKey;
+    }
+    return chapters.indexWhere((c) => c.chapterIndex == chapterKey);
+  }
+
+  Future<void> _jumpToChapterFromCatalog(int chapterIndex) async {
+    final targetIdx = _resolveChapterListIndex(chapterIndex);
+    if (targetIdx < 0) return;
+    _setMenuVisible(false);
+    await _locateReader(targetIdx, 0);
   }
 
   bool _resolveIsBookmarked(List<Bookmark> bookmarks, PageRenderItem? currentSlot, bool isScrollMode) {

@@ -19,6 +19,7 @@
 | **v1.3.1** | `1.3.1+6` | 已完成 | 在线更新多节点分片加速与 Wi-Fi 后台静默更新 | `186/186` 测试 · `0` analyze issues · `222` 文件最大 `348` 行 · K60 真机 E2E 零缺陷 |
 | **v1.3.2** | `1.3.2+7` | 已完成 | 笔趣阁ZWX 全量分页/重抓修复与标准月历心流热力图重构 | `189/189` 测试 · `0` analyze issues · `224` 文件最大 `348` 行 · K60 双主题零缺陷 |
 | **v1.3.3** | `1.3.3+8` | 已完成 | 修复更新缓存错装旧版漏洞、强制 SHA-256 校检与版本化产物命名 | `190/190` 测试 · `0` analyze issues · `224` 文件最大 `348` 行 · 解除 macOS 阻塞发版 |
+| **阅读器目录修复** | `fix(reader)` | 已完成 | 重构目录固定行高居中定位与中阿数字高亮搜索、对齐书内搜索偏移、修复顶栏返回拦截 | `199/199` 测试 · `0` analyze issues · `229` 文件最大 `348` 行 · K60 两轮零缺陷 · 独立审计 `ZERO_ISSUES` |
 
 ---
 
@@ -185,3 +186,16 @@
   - 代码体积门禁：`lib/` 与 `test/` 共 **224 个**非生成 `.dart` 文件，**100% 严格 `<= 350` 行**（单文件最大 **348 行**，累计 **54,995 行**）。
   - 静态分析：`flutter analyze` **0 issues**；`swiftc -parse ios/Runner/AppDelegate.swift` 通过。
   - 单元测试：`flutter test` **190/190**（`41` 个测试文件，新增版本隔离与拒绝无 SHA-256 模糊命中测试）全绿通过。
+
+### 阅读器目录搜索定位修复迭代（未升版）
+- **核心交付**：
+  - **目录文本规范化与搜索引擎**：新增 `catalog_text_normalizer.dart`（全半角/NBSP、简体、小写归一化及 UTF-16 起止坐标映射，严格状态机解析中文数字）与 `catalog_search_helper.dart`（`norm`/`compact` 双视图提取主/次章号、前导零归一、精准章号置顶分层排序与原标题精确高亮）。
+  - **目录抽屉零漂移居中定位与键盘复校**：重构 `ReaderCatalogSheet` 为固定行高 `rowExtent = 52.0` 的 `ListView.builder`，实现打开/倒序视口居中、搜索自动归零顶部、清空回定位、过滤态准星一键清空并居中、软键盘 `viewInsets` 收起复校（手动拖拽让权）及精简占位文案 `搜索章节名或章号…`。
+  - **跨章竞态、索引契约与顶栏返回修复**：`ReaderPage` 显式设置 `Scaffold.resizeToAvoidBottomInset: false`，收紧 `_locateReader` 连续滚动 `sameChapterInBlocks` 与重载竞态守卫，解耦 `_jumpToBookmark`（列表下标）与 `_jumpToSearchHit`/`_jumpToChapterFromCatalog`（映射非连续数据库键）；双页切章及 `handleScrollChapterProgress` 统一接入 `DualPageComposer.normalizeLeftPageIndex` 与 `loading` 守卫；`ReaderContinuousScrollView.initState` 及首帧进度估算保留非首块跳转目标；顶栏 `onBack` 改为直退路由（保留 `PopScope` 对系统物理返回键/侧滑优先收起选区与菜单语义）。
+  - **书内全文搜索偏移一致性对齐**：拆分 `in_book_search_engine.dart` 并由 `reader_in_book_search_sheet.dart` 导出，移除不安全原文剪枝漏召回、实现逐字符小写 UTF-16 映射防 `'İ'` 类变长字符越界、`PurgeRuleEngine` 与搜索统一复用 `chapter_media_protocol.isImageTokenParagraph`、对齐活跃净化规则与简繁转换、修复分批 `onProgress` 去重及加载异常不固化空缓存。
+- **实测门禁与真机验收指标**：
+  - 代码体积门禁：`lib/` 与 `test/` 共 **229 个**非生成 `.dart` 文件，**100% 严格 `<= 350` 行**（单文件最大 `test/tts_engine_test.dart` **348 行**，累计 **56,699 行**）。
+  - 静态分析：`flutter analyze` **0 issues**。
+  - 单元测试：`flutter test --timeout 120s` **199/199**（新增 `reader_catalog_search_and_locate_test.dart` 与 `reader_in_book_search_and_scroll_locate_test.dart`）全绿通过。
+  - 独立高阶只读审计：4 轮隔离逐行复审最终签发 **`ZERO_ISSUES`**。
+  - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：两轮 Release 签名包覆盖安装实测通过；首轮验证本地书（6 章）及真实在线超长篇 `斗破苍穹`（`1663` 章，未加入书架）打开/键盘收起/倒序下第 800 章均 **0 像素**垂直居中误差、搜索归零置顶高亮与跳章自动收起菜单；二轮（`arm64-v8a` Release `30.3 MB`）验证 `搜索章节名或章号…` 无截断及菜单展开态点击顶栏返回箭头一步直退书架，`adb logcat` 全程零应用崩溃与零异常。

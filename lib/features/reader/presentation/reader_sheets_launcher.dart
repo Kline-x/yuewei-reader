@@ -4,6 +4,8 @@ import '../../../app/providers.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/storage/chapter_file_store.dart';
 import '../../../design_system/feedback/app_feedback.dart';
+import '../domain/chinese_variant_converter.dart';
+import '../domain/purge_rule_models.dart';
 import '../engine/reader_chapter_loader.dart';
 import '../engine/reader_slide_window.dart';
 import '../../tts/tts_control_sheet.dart';
@@ -159,6 +161,10 @@ class ReaderSheetsLauncher {
     required bool isLocalBook,
     required Future<void> Function(int chapterIndex, int charOffset) onSelectHit,
     required Future<void> Function(Future<void> Function() task) runWithGuard,
+    List<PurgeRule> purgeRules = const [],
+    Future<List<PurgeRule>> Function()? loadPurgeRules,
+    ChineseVariantMode chineseVariant = ChineseVariantMode.none,
+    Future<ChineseVariantMode> Function()? loadChineseVariant,
   }) {
     return runWithGuard(
       () => ReaderInBookSearchSheet.show(
@@ -168,6 +174,10 @@ class ReaderSheetsLauncher {
         fileStore: fileStore,
         isLocalBook: isLocalBook,
         onSelectHit: onSelectHit,
+        purgeRules: purgeRules,
+        loadPurgeRules: loadPurgeRules,
+        chineseVariant: chineseVariant,
+        loadChineseVariant: loadChineseVariant,
       ),
     );
   }

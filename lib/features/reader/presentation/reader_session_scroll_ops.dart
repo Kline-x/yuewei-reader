@@ -33,8 +33,15 @@ extension ReaderSessionScrollOps on ReaderSessionController {
         config: cfg,
       );
       pageIndex = landOnLastPage
-          ? (pages.length - 1).clamp(0, pages.length - 1)
-          : window.findPageByCharOffset(pages, resolvedOffset);
+          ? DualPageComposer.lastSpreadStartIndex(
+              pages.length,
+              isDualPage: isDualPage,
+            )
+          : DualPageComposer.normalizeLeftPageIndex(
+              window.findPageByCharOffset(pages, resolvedOffset),
+              pages.length,
+              isDualPage: isDualPage,
+            );
       if (landOnLastPage && pages.isNotEmpty) {
         resolvedOffset = pages[pageIndex].charStart;
       }
@@ -127,7 +134,7 @@ extension ReaderSessionScrollOps on ReaderSessionController {
   }
 
   void handleScrollChapterProgress(int chIdx, int offset) {
-    if (chIdx < 0 || chIdx >= chapters.length || _disposed) return;
+    if (loading || chIdx < 0 || chIdx >= chapters.length || _disposed) return;
     var chParas = loader.peekMemory(bookId, chIdx);
     if (chParas == null || chParas.isEmpty) {
       final match = scrollBlocks.where((b) => b.chapterIndex == chIdx);
@@ -147,14 +154,22 @@ extension ReaderSessionScrollOps on ReaderSessionController {
           paragraphs: chParas,
           config: cfg,
         );
-        pageIndex = window.findPageByCharOffset(pages, offset);
+        pageIndex = DualPageComposer.normalizeLeftPageIndex(
+          window.findPageByCharOffset(pages, offset),
+          pages.length,
+          isDualPage: isDualPage,
+        );
       }
       _emit();
       _prefetchNeighbors(chIdx, _loadEpoch);
     } else if (cfg != null) {
       final pages = window.pagesOf(chIdx);
       if (pages != null && pages.isNotEmpty) {
-        pageIndex = window.findPageByCharOffset(pages, offset);
+        pageIndex = DualPageComposer.normalizeLeftPageIndex(
+          window.findPageByCharOffset(pages, offset),
+          pages.length,
+          isDualPage: isDualPage,
+        );
       }
     }
   }

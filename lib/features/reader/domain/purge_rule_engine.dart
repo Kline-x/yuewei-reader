@@ -1,3 +1,4 @@
+import '../engine/chapter_media_protocol.dart' as media;
 import 'purge_rule_models.dart';
 import 'purge_rule_repository.dart';
 
@@ -19,11 +20,9 @@ class PurgeRuleEngine {
 
   static final RegExp _leadingFullWidthIndentRe = RegExp(r'^(\u3000+)');
 
-  /// 判断段落是否为图片协议占位段落
-  static bool isImageTokenParagraph(String paragraph) {
-    final trimmed = paragraph.trim();
-    return trimmed.startsWith('[[yw_img:') && trimmed.endsWith(']]');
-  }
+  /// 判断段落是否为图片协议占位段落（与排版引擎保持同一校验真值源）
+  static bool isImageTokenParagraph(String paragraph) =>
+      media.isImageTokenParagraph(paragraph);
 
   /// 对章节段落列表顺序执行适用规则替换；跳过图片段并安全移除替换后的空段
   static List<String> apply(
