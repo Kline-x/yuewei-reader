@@ -2,17 +2,25 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yuewei_reader/app/providers.dart';
 import 'package:yuewei_reader/core/database/annotation_dao.dart';
+import 'package:yuewei_reader/core/database/app_database.dart';
 import 'package:yuewei_reader/core/network/app_http_client.dart';
+import 'package:yuewei_reader/core/storage/chapter_file_store.dart';
 import 'package:yuewei_reader/design_system/tokens/soft_tokens.dart';
+import 'package:yuewei_reader/features/download/download_manager.dart';
 import 'package:yuewei_reader/features/reader/presentation/reader_source_sheet.dart';
+import 'package:yuewei_reader/features/shelf/data/shelf_repository.dart';
+import 'package:yuewei_reader/features/sources/data/builtin_sources.dart';
 import 'package:yuewei_reader/features/sources/data/source_repository.dart';
 import 'package:yuewei_reader/features/sources/domain/book_match_models.dart';
 import 'package:yuewei_reader/features/sources/domain/book_source_rule.dart';
+import 'package:yuewei_reader/features/sources/engine/book_metadata_sanitizer.dart';
 import 'package:yuewei_reader/features/sources/engine/source_crawler_service.dart';
 
 typedef _StubResp = ({int status, List<int> bytes, Map<String, List<String>> headers});
@@ -81,32 +89,22 @@ SourceSearchHit _hit(String src, String title, String author, int ms) =>
 class _StubSourceRepo implements SourceRepository {
   _StubSourceRepo(this.rules);
   final List<BookSourceRule> rules;
-  @override
-  Future<List<BookSourceRule>> getEnabledRules() async => rules;
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  @override Future<List<BookSourceRule>> getEnabledRules() async => rules;
+  @override dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _ConcurrentStubCrawler extends SourceCrawlerService {
   _ConcurrentStubCrawler() : super(httpClient: AppHttpClient());
   final List<String> fetchedUrls = [];
   final Map<String, Completer<({ParsedBookDetail detail, List<ParsedChapterEntry> chapters, int latencyMs})>> gates = {};
-
   @override
-  Stream<SourceSearchHit> searchStream(List<BookSourceRule> sources, String keyword, {CancelToken? cancelToken}) {
-    return Stream.fromIterable([
-      const SourceSearchHit(sourceId: 'src_dup', sourceName: '并发测试源', title: '密教家族', author: '', bookUrl: 'https://dup.test/wrong', latencyMs: 50),
-      const SourceSearchHit(sourceId: 'src_dup', sourceName: '并发测试源', title: '密教家族', author: '', bookUrl: 'https://dup.test/ok1', latencyMs: 60),
-      const SourceSearchHit(sourceId: 'src_dup', sourceName: '并发测试源', title: '密教家族', author: '', bookUrl: 'https://dup.test/ok2', latencyMs: 70),
-    ]);
-  }
-
+  Stream<SourceSearchHit> searchStream(List<BookSourceRule> sources, String keyword, {CancelToken? cancelToken}) => Stream.fromIterable(const [
+        SourceSearchHit(sourceId: 'src_dup', sourceName: '并发测试源', title: '密教家族', author: '', bookUrl: 'https://dup.test/wrong', latencyMs: 50),
+        SourceSearchHit(sourceId: 'src_dup', sourceName: '并发测试源', title: '密教家族', author: '', bookUrl: 'https://dup.test/ok1', latencyMs: 60),
+        SourceSearchHit(sourceId: 'src_dup', sourceName: '并发测试源', title: '密教家族', author: '', bookUrl: 'https://dup.test/ok2', latencyMs: 70),
+      ]);
   @override
-  Future<({ParsedBookDetail detail, List<ParsedChapterEntry> chapters, int latencyMs})> fetchBookDetailAndToc(
-    BookSourceRule src,
-    String bookUrl, {
-    CancelToken? cancelToken,
-  }) {
+  Future<({ParsedBookDetail detail, List<ParsedChapterEntry> chapters, int latencyMs})> fetchBookDetailAndToc(BookSourceRule src, String bookUrl, {CancelToken? cancelToken}) {
     fetchedUrls.add(bookUrl);
     return gates.putIfAbsent(bookUrl, () => Completer()).future;
   }
@@ -304,6 +302,44 @@ void main() {
       final clampHigh = resolveRemappedChapter(trickyToc, '完全不存在', 999);
       expect(clampHigh.matched, isFalse);
       expect(clampHigh.index, 4);
+    });
+  });
+
+  group('单 dt 目录兜底与占位封面全链路清洗自愈', () {
+    test('单 dt 回退、og:latest 回退、主封面 nocover 回退 og:image、搜索/302 过滤与旧书自愈', () async {
+      final dy = BuiltinSources.all.firstWhere((s) => s.id == 'builtin_douyinxs');
+      final customCoverRule = const BookSourceRule(
+        id: 'src_cov', name: '封面回退测试', baseUrl: 'https://cov.test',
+        search: SearchRuleSpec(urlTemplate: 'https://cov.test/s?q={key}', item: 'li', title: RuleField(selector: 'a', attr: 'text'), author: RuleField(selector: 'span', attr: 'text'), detailUrl: RuleField(selector: 'a', attr: 'href'), coverUrl: RuleField(selector: 'img', attr: 'src')),
+        detail: DetailRuleSpec(coverUrl: RuleField(selector: '.fm img', attr: 'src')),
+        toc: TocRuleSpec(item: '#list dd a', title: RuleField(attr: 'text'), url: RuleField(attr: 'href')),
+        chapter: ChapterRuleSpec(content: RuleField(selector: '#c', attr: 'html')),
+      );
+      final env = _mkClient({
+        'GET https://www.douyinxs.com/bqg/9/': _okHtml('<head><meta property="og:novel:book_name" content="短篇"/><meta property="og:novel:latest_chapter_name" content="终章"/></head><body><div id="list"><dl><dt>正文</dt><dd><a href="/bqg/9/1.html">第1章</a></dd></dl></div></body>'),
+        'GET https://cov.test/s?q=ok': _okHtml('<ul><li><a href="/b1">书A</a><span>甲</span><img src="/static/nocover.jpg"/></li></ul>'),
+        'GET https://cov.test/s?q=302': _redir(302, '/b1'),
+        'GET https://cov.test/b1': _okHtml('<head><meta property="og:title" content="书A"/><meta property="og:image" content="https://img.test/monocover.jpg"/></head><body><div class="fm"><img src="/default-cover.png"/></div><div id="list"><dd><a href="/c1">一</a></dd></div></body>'),
+      });
+      final crawler = SourceCrawlerService(httpClient: env.client);
+      final dyRes = await crawler.fetchBookDetailAndToc(dy, 'https://www.douyinxs.com/bqg/9/');
+      expect(dyRes.chapters.map((c) => c.title).toList(), ['第1章']);
+      expect(dyRes.detail.latestChapter, '终章');
+
+      final hits = await crawler.searchStream([customCoverRule], 'ok').toList();
+      expect(hits.single.coverUrl, isEmpty);
+      final directHits = await crawler.searchStream([customCoverRule], '302').toList();
+      expect(directHits.single.coverUrl, 'https://img.test/monocover.jpg');
+      expect(BookMetadataSanitizer.sanitizeCoverUrl('https://img.test/nocover2.jpg'), 'https://img.test/nocover2.jpg');
+      expect(BookMetadataSanitizer.sanitizeCoverUrl('https://img.test/no-pic.webp?t=1'), isEmpty);
+
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final fs = ChapterFileStore(rootDirProvider: () async => throw UnimplementedError());
+      final shelf = ShelfRepository(db: db, fileStore: fs, downloadManager: DownloadManager(db: db, fileStore: fs, sourceRepo: SourceRepository(db: db, httpClient: env.client), crawler: crawler));
+      await db.into(db.books).insert(BooksCompanion.insert(id: 'b_old', title: '旧书', cleanTitle: '旧书', coverUrl: const Value('https://x.test/nocover.jpg'), sourceId: 's1', bookUrl: 'https://x.test/1', updatedAt: DateTime.now()));
+      final healed = await shelf.ensureBookWithChapters(bookId: 'b_old', title: '旧书', author: '甲', coverUrl: 'https://x.test/no_img.png', intro: '', category: '', statusText: '连载', sourceId: 's1', bookUrl: 'https://x.test/1', tocUrl: '', chapters: const []);
+      expect(healed.coverUrl, isEmpty);
     });
   });
 }

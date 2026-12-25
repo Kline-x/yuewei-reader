@@ -121,6 +121,19 @@ class BookMetadataSanitizer {
     return s;
   }
 
+  static final RegExp _placeholderCoverRe = RegExp(
+    r'(?:^|/)(?:no[-_]?cover|default[-_]?cover|no[-_]?img|no[-_]?pic)\.(?:jpe?g|png|gif|webp)(?:[?#].*)?$',
+    caseSensitive: false,
+  );
+
+  /// 过滤站方默认无封面占位图（如 nocover.jpg），避免覆盖其他源或已有真封面
+  static String sanitizeCoverUrl(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return '';
+    if (_placeholderCoverRe.hasMatch(s)) return '';
+    return s;
+  }
+
   static String sanitizeLatestChapter(String raw) {
     final s = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (s.isEmpty ||

@@ -116,10 +116,12 @@ class SourceCrawlerService {
         if (title.isEmpty || detailUrl.isEmpty) continue;
 
         final author = evaluator.evaluateField(node, src.search.author);
-        final cover = evaluator.evaluateField(
-          node,
-          src.search.coverUrl,
-          baseUrl: resolveBase,
+        final cover = BookMetadataSanitizer.sanitizeCoverUrl(
+          evaluator.evaluateField(
+            node,
+            src.search.coverUrl,
+            baseUrl: resolveBase,
+          ),
         );
         final rawIntro = evaluator.evaluateField(node, src.search.intro);
         final latest =

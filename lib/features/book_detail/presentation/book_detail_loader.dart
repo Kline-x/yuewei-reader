@@ -93,9 +93,12 @@ class BookDetailLoader {
     }
 
     final rule = await sourceRepo.getRuleById(currentBook.sourceId);
-    final aggCover = aggregatedMatch?.bestCoverUrl ?? '';
+    final aggCover =
+        BookMetadataSanitizer.sanitizeCoverUrl(aggregatedMatch?.bestCoverUrl ?? '');
+    final existingCleanCover =
+        BookMetadataSanitizer.sanitizeCoverUrl(currentBook.coverUrl);
 
-    if (chapters.isNotEmpty && currentBook.coverUrl.isEmpty && aggCover.isNotEmpty) {
+    if (chapters.isNotEmpty && existingCleanCover.isEmpty && aggCover.isNotEmpty) {
       currentBook = await shelfRepo.ensureBookWithChapters(
         bookId: currentBook.id,
         title: currentBook.title,
@@ -140,12 +143,13 @@ class BookDetailLoader {
     if (rule == null || bookUrl.isEmpty) return null;
 
     final fetched = await crawler.fetchBookDetailAndToc(rule, bookUrl);
-    final aggCover = aggregatedMatch?.bestCoverUrl ?? '';
+    final aggCover =
+        BookMetadataSanitizer.sanitizeCoverUrl(aggregatedMatch?.bestCoverUrl ?? '');
     final bestCover = firstNonEmpty([
-      fetched.detail.coverUrl,
+      BookMetadataSanitizer.sanitizeCoverUrl(fetched.detail.coverUrl),
       aggCover,
-      hit?.coverUrl ?? '',
-      existing?.coverUrl ?? '',
+      BookMetadataSanitizer.sanitizeCoverUrl(hit?.coverUrl ?? ''),
+      BookMetadataSanitizer.sanitizeCoverUrl(existing?.coverUrl ?? ''),
     ]);
     final bestIntro = firstNonEmpty([
       fetched.detail.intro,
@@ -214,13 +218,27 @@ class BookDetailLoader {
           ? rawToc
           : res.finalUrl;
 
+      final primaryCover = BookMetadataSanitizer.sanitizeCoverUrl(
+        ev.evaluateField(rootNode, rule.detail.coverUrl, baseUrl: res.finalUrl),
+      );
+      final resolvedCover = primaryCover.isNotEmpty
+          ? primaryCover
+          : BookMetadataSanitizer.sanitizeCoverUrl(
+              BookMetadataSanitizer.extractOgMeta(
+                ev,
+                rootNode,
+                'og:image',
+                baseUrl: res.finalUrl,
+              ),
+            );
+
       return ParsedBookDetail(
         title: evalOrOg(rule.detail.title, 'og:title'),
         author: evalOrOg(rule.detail.author, 'og:novel:author'),
         intro: SourceCrawlerService.cleanSeoIntro(
           evalOrOg(rule.detail.intro, 'og:description'),
         ),
-        coverUrl: evalOrOg(rule.detail.coverUrl, 'og:image', urlBase: res.finalUrl),
+        coverUrl: resolvedCover,
         tocUrl: validToc,
         statusText: SourceCrawlerService.sanitizeBadge(
           evalOrOg(rule.detail.statusText, 'og:novel:status'),

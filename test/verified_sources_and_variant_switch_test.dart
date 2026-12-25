@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
@@ -10,6 +11,7 @@ import 'package:yuewei_reader/core/network/app_http_client.dart';
 import 'package:yuewei_reader/features/sources/data/builtin_sources.dart';
 import 'package:yuewei_reader/features/sources/data/source_repository.dart';
 import 'package:yuewei_reader/features/sources/domain/book_match_models.dart';
+import 'package:yuewei_reader/features/sources/engine/book_metadata_sanitizer.dart';
 import 'package:yuewei_reader/features/sources/engine/source_crawler_service.dart';
 
 typedef _MockResp = ({
@@ -69,6 +71,13 @@ _MockResp _gbkPage(String html) => (
       status: 200,
       bytes: gbk.encode(html),
       contentType: 'text/html; charset=gbk',
+      location: null,
+    );
+
+_MockResp _utf8Page(String html) => (
+      status: 200,
+      bytes: utf8.encode(html),
+      contentType: 'text/html; charset=utf-8',
       location: null,
     );
 
@@ -177,6 +186,56 @@ void main() {
         env.crawler.httpClient.fetchText('https://loop.test/s', method: 'POST'),
         throwsA(isA<DioException>()),
       );
+    });
+
+    test('builtin_douyinxs 与 builtin_shoujix：跳过顶部倒序最新章、过滤 nocover 占位图与两页正文拼接', () async {
+      final dy = BuiltinSources.all.firstWhere((s) => s.id == 'builtin_douyinxs');
+      final sj = BuiltinSources.all.firstWhere((s) => s.id == 'builtin_shoujix');
+      String mkSearch(String bookPath) =>
+          '<div class="novelslist2"><ul>'
+          '<li><span class="s2"><b>作品名称</b></span><span class="s4"><b>作者</b></span></li>'
+          '<li><span class="s2"><a href="$bookPath">密教家族到神国王朝</a></span>'
+          '<span class="s3"><a href="${bookPath}9.html">完本感言</a></span>'
+          '<span class="s4">冰镇可乐猫</span></li></ul></div>';
+      String mkDetail(String base, String p2Path, String chPath) =>
+          '<head><meta property="og:novel:book_name" content="密教家族到神国王朝"/>'
+          '<meta property="og:novel:author" content="冰镇可乐猫"/>'
+          '<meta property="og:image" content="$base/static/bqg/nocover.jpg"/>'
+          '<meta property="og:novel:lastest_chapter_name" content="完本感言"/></head><body>'
+          '<div id="list"><dl><dt>最新8章</dt><dd><a href="${chPath}9.html">完本感言</a></dd>'
+          '<dt>正文</dt><dd><a href="${chPath}1.html">第1章 我的复苏</a></dd></dl></div>'
+          '<a class="index-container-btn" href="$p2Path">下一页</a></body>';
+      String mkTocP2(String chPath) =>
+          '<div id="list"><dl><dt>最新8章</dt><dd><a href="${chPath}9.html">完本感言</a></dd>'
+          '<dt>正文</dt><dd><a href="${chPath}226.html">第226章 白骨之谷</a></dd></dl></div>'
+          '<a class="index-container-btn" href="javascript:void(0);">没有了</a>';
+
+      final env = _buildMockCrawler({
+        'POST https://www.douyinxs.com/search/': _utf8Page(mkSearch('/bqg/1241910/')),
+        'GET https://www.douyinxs.com/bqg/1241910/': _utf8Page(mkDetail('https://www.douyinxs.com', '/bqg/1241910_2/', '/bqg/1241910/')),
+        'GET https://www.douyinxs.com/bqg/1241910_2/': _utf8Page(mkTocP2('/bqg/1241910/')),
+        'GET https://www.douyinxs.com/bqg/1241910/226.html': _utf8Page('<div class="bottem1"><a id="next" href="/bqg/1241910/226_2.html"> 下一页</a></div><article id="content"><p>百斯特子爵说道。</p></article>'),
+        'GET https://www.douyinxs.com/bqg/1241910/226_2.html': _utf8Page('<div class="bottem1"><a id="next" href="/bqg/1241910/227.html">下一章</a></div><article id="content"><p>这座白玉山谷。</p></article>'),
+        'POST https://www.shoujix.com/search/': _gbkPage(mkSearch('/shoujixs_206984/')),
+        'GET https://www.shoujix.com/shoujixs_206984/': _gbkPage(mkDetail('https://www.shoujix.com', '/shoujixs_206984_2/', '/shoujixs_206984_')),
+        'GET https://www.shoujix.com/shoujixs_206984_2/': _gbkPage(mkTocP2('/shoujixs_206984_')),
+        'GET https://www.shoujix.com/shoujixs_206984_226.html': _gbkPage('<div class="bottem1"><a id="next" href="/shoujixs_206984_226_2.html"> 下一页</a></div><article id="content"><p>百斯特子爵说道。</p></article>'),
+        'GET https://www.shoujix.com/shoujixs_206984_226_2.html': _gbkPage('<div class="bottem1"><a id="next" href="/shoujixs_206984_227.html">下一章</a></div><article id="content"><p>这座白玉山谷。</p></article>'),
+      });
+
+      for (final rule in [dy, sj]) {
+        final hits = await env.crawler.searchStream([rule], '密教家族到神国王朝').toList();
+        expect(hits, hasLength(1));
+        expect(hits.single.author, '冰镇可乐猫');
+        final res = await env.crawler.fetchBookDetailAndToc(rule, hits.single.bookUrl);
+        expect(res.detail.coverUrl, isEmpty);
+        expect(res.detail.latestChapter, '完本感言');
+        expect(res.chapters.map((c) => c.title).toList(), ['第1章 我的复苏', '第226章 白骨之谷']);
+        final paras = await env.crawler.fetchChapterParagraphs(rule, res.chapters[1].url, chapterTitle: res.chapters[1].title);
+        expect(paras, ['\u3000\u3000百斯特子爵说道。', '\u3000\u3000这座白玉山谷。']);
+      }
+      expect(BookMetadataSanitizer.sanitizeCoverUrl('https://cdn.test/nocover.jpg?v=1'), isEmpty);
+      expect(BookMetadataSanitizer.sanitizeCoverUrl('https://tu.3qxsw.org/534022s.jpg'), 'https://tu.3qxsw.org/534022s.jpg');
     });
   });
 

@@ -3,7 +3,7 @@ import 'builtin_sources_extra.dart';
 import 'builtin_sources_more.dart';
 import 'builtin_sources_verified.dart';
 
-/// 阅微纯净精选内置书源（13 组全数经物理真机实网全链路 200 OK 验证，详情页与正文清洗规则完备）
+/// 阅微纯净精选内置书源（15 组全数经物理真机实网全链路 200 OK 验证，详情页与正文清洗规则完备）
 class BuiltinSources {
   static const List<BookSourceRule> _coreSources = [
     // 原 biquge7.xyz 已触发 Cloudflare 403 拦截，保留原 ID 替换为无拦截 HTTPS 影书笔趣阁
@@ -299,7 +299,7 @@ class BuiltinSources {
     ),
   ];
 
-  /// 全部预置书源（聚合基础主力源与实网验证扩充源，共 13 组）
+  /// 全部预置书源（聚合基础主力源与实网验证扩充源，共 15 组）
   static const List<BookSourceRule> all = [
     ..._coreSources,
     ...builtinExtraSources,

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../../reader/domain/chinese_variant_converter.dart';
+import '../engine/book_metadata_sanitizer.dart';
 
 /// 单源搜索命中结果
 @immutable
@@ -85,7 +86,7 @@ class AggregatedBookMatch {
     return fallback.isNotEmpty ? fallback : '未知作者';
   }
   String get bestCoverUrl => hits
-      .map((h) => h.coverUrl)
+      .map((h) => BookMetadataSanitizer.sanitizeCoverUrl(h.coverUrl))
       .firstWhere((c) => c.isNotEmpty, orElse: () => '');
   String get bestIntro {
     var best = '';

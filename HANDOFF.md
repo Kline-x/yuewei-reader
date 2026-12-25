@@ -66,7 +66,7 @@ lib/
     ├── sources/
 │   │   ├── domain/                            # BookSourceRule 与 AggregatedBookMatch 模型
 │   │   ├── engine/                            # RuleEvaluator, LegadoRuleAdapter, SourceCrawlerService
-│   │   ├── data/                              # builtin_sources*.dart (13 组内置源) 与 SourceRepository
+│   │   ├── data/                              # builtin_sources*.dart (15 组内置源) 与 SourceRepository
 │   │   └── presentation/                      # 书源分组管理、并发测速与三合一导入导出
     ├── local_import/
     │   ├── data/                              # LocalImportService, ResplitTextCorpus, LocalResplitRemapper (重分章重算偏移)
@@ -104,7 +104,7 @@ ios/Runner/
 ### 启动时序 (`lib/main.dart`)
 1. 调用 `WidgetsFlutterBinding.ensureInitialized()` 与 `SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge)`。
 2. 并行完成 `SharedPreferences.getInstance()` 与 `HostBridge.instance.initialize()`（向原生端拉取平台信息、版本号及音量键翻页支持能力）。
-3. 注入 `ProviderScope` 并挂载 `YueweiApp`；首帧回调中异步调用 `sourceRepositoryProvider.ensureBuiltinSourcesSeeded()` 幂等写入 13 组内置书源，预加载 `customFontManagerProvider.notifier.loadAllRegisteredFonts()` 恢复已导入字体，并调度可取消的冷启动应用更新检查、节流静默追更器（`ShelfAutoUpdateScheduler`）与 WebDAV 冷启动自动同步（`WebdavAutoSyncScheduler`）。
+3. 注入 `ProviderScope` 并挂载 `YueweiApp`；首帧回调中异步调用 `sourceRepositoryProvider.ensureBuiltinSourcesSeeded()` 幂等写入 15 组内置书源，预加载 `customFontManagerProvider.notifier.loadAllRegisteredFonts()` 恢复已导入字体，并调度可取消的冷启动应用更新检查、节流静默追更器（`ShelfAutoUpdateScheduler`）与 WebDAV 冷启动自动同步（`WebdavAutoSyncScheduler`）。
 
 ### 路由表 (`lib/app/router.dart`)
 - `/shelf` — 书架主页（`RootShell` Branch 0）

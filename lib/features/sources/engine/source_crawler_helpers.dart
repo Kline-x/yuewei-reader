@@ -46,11 +46,25 @@ class SourceCrawlerHelpers {
             baseUrl: finalUrl,
           );
 
+    final primaryCover = BookMetadataSanitizer.sanitizeCoverUrl(
+      evaluator.evaluateField(rootNode, src.detail.coverUrl, baseUrl: finalUrl),
+    );
+    final resolvedCover = primaryCover.isNotEmpty
+        ? primaryCover
+        : BookMetadataSanitizer.sanitizeCoverUrl(
+            BookMetadataSanitizer.extractOgMeta(
+              evaluator,
+              rootNode,
+              'og:image',
+              baseUrl: finalUrl,
+            ),
+          );
+
     return (
       title: evalOrOg(src.detail.title, 'og:title'),
       author: evalOrOg(src.detail.author, 'og:novel:author'),
       rawIntro: evalOrOg(src.detail.intro, 'og:description'),
-      cover: evalOrOg(src.detail.coverUrl, 'og:image', urlBase: finalUrl),
+      cover: resolvedCover,
       status: BookMetadataSanitizer.sanitizeBadge(
         evalOrOg(src.detail.statusText, 'og:novel:status'),
       ),

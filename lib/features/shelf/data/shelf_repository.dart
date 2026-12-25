@@ -4,6 +4,7 @@ import '../../../core/database/bookmark_dao.dart';
 import '../../../core/storage/chapter_file_store.dart';
 import '../../download/download_manager.dart';
 import '../../sources/domain/book_match_models.dart';
+import '../../sources/engine/book_metadata_sanitizer.dart';
 import '../../sources/engine/source_crawler_service.dart';
 import 'chapter_cache_migrator.dart';
 import 'shelf_book_sorter.dart';
@@ -92,6 +93,9 @@ class ShelfRepository {
     final cleanOldUpdate =
         SourceCrawlerService.sanitizeUpdateTime(existing?.lastUpdateTime ?? '');
 
+    final cleanNewCover = BookMetadataSanitizer.sanitizeCoverUrl(coverUrl);
+    final cleanOldCover =
+        BookMetadataSanitizer.sanitizeCoverUrl(existing?.coverUrl ?? '');
     final isSameSource = existing != null && existing.sourceId == sourceId;
     List<ChaptersCompanion>? chapterRows;
     if (chapters.isNotEmpty) {
@@ -118,7 +122,7 @@ class ShelfRepository {
           title: Value(title),
           cleanTitle: Value(cleanTitle),
           author: Value(author),
-          coverUrl: Value(coverUrl.isNotEmpty ? coverUrl : (existing?.coverUrl ?? '')),
+          coverUrl: Value(cleanNewCover.isNotEmpty ? cleanNewCover : cleanOldCover),
           intro: Value(cleanNewIntro.isNotEmpty ? cleanNewIntro : cleanOldIntro),
           category: Value(cleanNewCat.isNotEmpty ? cleanNewCat : cleanOldCat),
           statusText: Value(
