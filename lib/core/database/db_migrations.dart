@@ -25,7 +25,7 @@ Future<void> runDbOnCreate(AppDatabase db, Migrator m) async {
   await createV5Indexes(db);
 }
 
-/// 数据库 v1~v4 -> v5 渐进式无损迁移（按列存在性检查防重复加列）
+/// 数据库 v1~v5 -> v6 渐进式无损迁移（按列存在性检查防重复加列）
 Future<void> runDbOnUpgrade(
   AppDatabase db,
   Migrator m,
@@ -57,6 +57,12 @@ Future<void> runDbOnUpgrade(
       await m.addColumn(db.books, db.books.groupId);
     }
     await createV5Indexes(db);
+  }
+  if (from < 6) {
+    final chapterCols = await _getTableColumns(db, 'chapters');
+    if (!chapterCols.contains('supplement_source_id')) {
+      await m.addColumn(db.chapters, db.chapters.supplementSourceId);
+    }
   }
 }
 

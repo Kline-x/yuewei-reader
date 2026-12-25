@@ -14,6 +14,7 @@ import 'reader_annotation_sheet.dart';
 import 'reader_bookmark_sheet.dart';
 import 'reader_catalog_sheet.dart';
 import 'reader_download_sheet.dart';
+import 'reader_gap_supplement_helper.dart';
 import 'reader_in_book_search_sheet.dart';
 import 'reader_source_sheet.dart';
 import 'reader_typography_sheet.dart';
@@ -117,6 +118,9 @@ class ReaderSheetsLauncher {
     required int currentChapterIndex,
     required Future<void> Function(int idx) onSelectChapter,
     required Future<void> Function(Future<void> Function() task) runWithGuard,
+    bool enableGapDetection = false,
+    CatalogSupplementCallback? onSupplementGaps,
+    ReaderGapSupplementController? gapController,
   }) {
     return runWithGuard(
       () => ReaderCatalogSheet.show(
@@ -124,6 +128,9 @@ class ReaderSheetsLauncher {
         chapters: chapters,
         currentChapterIndex: currentChapterIndex,
         onSelectChapter: (idx) => onSelectChapter(idx),
+        enableGapDetection: enableGapDetection,
+        onSupplementGaps: onSupplementGaps,
+        gapController: gapController,
       ),
     );
   }

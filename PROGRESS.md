@@ -23,6 +23,7 @@
 | **v1.3.5** | `1.3.5+10` | 已完成 | 新增直连正序源「3Q读书网」、受控 3xx 重定向、废弃内置源事务清理、两级纯函数聚合与跨简繁/中阿章号换源对齐 | `210/210` 测试 · `0` analyze issues · `234` 文件最大 `348` 行 · K60 两轮零缺陷 · 独立审计 `ZERO_ISSUES` |
 | **v1.3.6** | `1.3.6+11` | 已完成 | 新增真机直连正序全本源「抖音小说」「手机小说」（正序精选增至 3 组 / 总计 15 组）与全链路占位封面自愈清洗 | `212/212` 测试 · `0` analyze issues · `234` 文件最大 `348` 行 · K60 真机零缺陷 · 独立审计 `ZERO_ISSUES` |
 | **v1.3.7** | `1.3.7+12` | 已完成 | 彻底清除正文单/双转义样式噪声标记（如 `&lt;b&gt;in&lt;/b&gt;`）并支持老缓存无损自愈与括号重复章名去重 | `213/213` 测试 · `0` analyze issues · `234` 文件最大 `348` 行 · K60 真机零缺陷 · 独立审计 `ZERO_ISSUES` |
+| **v1.3.8 (待发版)** | `main` | 已完成 | 智能缺章检测与多源一键自动补全（DB v6、`BookStorageLock` 串行锁、跨源阅读/缓存/听书/追更全打通） | `229/229` 测试 · `0` analyze issues · `246` 文件最大 `349` 行 · K60 两轮零缺陷 · 四轮独立审计 `ZERO_ISSUES` |
 
 ---
 
@@ -239,3 +240,21 @@
   - 单元测试：`flutter test -j 2 --timeout=90s` **213/213** 全绿通过。
   - 独立高阶只读审计：两轮复审（全量修复首轮 3 项正则跨界与图片令牌 P1 缺陷）最终签发 **`ZERO_ISSUES`**。
   - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：`arm64-v8a` Release APK（`30.3 MB`）覆盖安装实测通过，验证《密教家族到神国王朝》第 284 章（老缓存免清自愈）与第 279 章开头 `&lt;b&gt;in&lt;/b&gt;` 彻底消除且 `adb logcat` 全程零崩溃。
+
+### 智能缺章检测与多源一键自动补全迭代（DB `v6` · 待发版 `v1.3.8`）
+- **核心交付**：
+  - **数据库 Schema 无损升级 `v5 -> v6`**（[tables.dart](lib/core/database/tables.dart)、[app_database.dart](lib/core/database/app_database.dart)、[db_migrations.dart](lib/core/database/db_migrations.dart)）：`Chapters` 新增可空列 `supplementSourceId` 标记跨源补全章归属，新增 `getChapterAt` 单章主键查询，幂等列检测保障 `v1~v5` 存量库无损升级。
+  - **智能缺章检测与多源择优补全引擎**（[chapter_gap_detector.dart](lib/features/reader/domain/chapter_gap_detector.dart)、[chapter_gap_supplement_planner.dart](lib/features/reader/domain/chapter_gap_supplement_planner.dart)、[chapter_gap_supplement_service.dart](lib/features/reader/domain/chapter_gap_supplement_service.dart)、[chapter_gap_supplement_applier.dart](lib/features/reader/domain/chapter_gap_supplement_applier.dart)）：
+    - 精准提取中/阿/全角章号（支持 `95.第95章` 点号前缀及 `（求月票！）` 尾部括号放行），抗番外/感言/上中下同号拆分/多卷重置/首章置顶高号/单章孤立错号/大跨度跳号误报；
+    - 并发探活其余已启用源（书名初筛 + 详情作者二次校验 + 满覆盖早停 + 可取消定时器强制有界收敛 + 返回不可变快照），剥离纯章号以核心副标题做锚点交叉校验，多源择优拼齐且原主源章节 100% 零破坏保留。
+  - **单书串行锁与全链路打通**（[book_storage_lock.dart](lib/core/storage/book_storage_lock.dart)、[reader_chapter_loader.dart](lib/features/reader/engine/reader_chapter_loader.dart)、[download_manager.dart](lib/features/download/download_manager.dart)、[tts_background_chapter_loader.dart](lib/features/tts/tts_background_chapter_loader.dart)、[chapter_cache_migrator.dart](lib/features/shelf/data/chapter_cache_migrator.dart)、[shelf_update_checker.dart](lib/features/shelf/data/shelf_update_checker.dart)、[shelf_repository.dart](lib/features/shelf/data/shelf_repository.dart)、[source_repository.dart](lib/features/sources/data/source_repository.dart)）：
+    - 新增按 `bookId` 隔离的 `BookStorageLock`，将目录重排/缓存迁移/事务落库与在线阅读、离线下载、后台听书的写盘统一串行化，配合目录快照一致性校验与写盘前 URL 复核彻底杜绝幽灵脏文件串章；
+    - 阅读、离线缓存、后台听书三端统一按 `supplementSourceId ?? book.sourceId` 自动路由抓正文；同源刷新/自动追更通过两轮 URL 优先映射自动保留未补齐的补全章、平滑替换主源官补章并同步原子重映射阅读进度/书签/批注（保护云端首次补拉进度）；废弃内置源清理纳入 `chapters.supplementSourceId` 引用保护。
+  - **克制直观的多触点交互**（[reader_catalog_gap_banner.dart](lib/features/reader/presentation/reader_catalog_gap_banner.dart)、[reader_catalog_row_content.dart](lib/features/reader/presentation/reader_catalog_row_content.dart)、[reader_gap_supplement_helper.dart](lib/features/reader/presentation/reader_gap_supplement_helper.dart)、[reader_catalog_sheet.dart](lib/features/reader/presentation/reader_catalog_sheet.dart)、[soft_bottom_sheet.dart](lib/design_system/components/soft_bottom_sheet.dart)）：
+    - 详情页目录区、阅读器目录抽屉顶部展示缺章摘要横幅与「一键补全」按钮（已补章显示精巧「补」角标，`DynamicCatalogSheetHost` 严格托管退场动画期间动态副标题生命周期实时刷新总章数）；阅读器菜单展开时紧邻断层自动浮现可关闭轻提示条，底栏目录图标呈现微弱角标点；落库前双端统一停播同书活跃 TTS，换源自动取消在途补全。
+- **实测门禁与真机验收指标**：
+  - 代码体积门禁：`lib/` 与 `test/` 共 **246 个**非生成 `.dart` 文件，**100% 严格 `<= 350` 行**（单文件最大 `test/chapter_gap_concurrency_test.dart` **349 行**，累计 **61,986 行**）。
+  - 静态分析：`flutter analyze` **0 issues**。
+  - 单元测试：`flutter test -j 2 --timeout=90s` **229/229**（新增 `chapter_gap_supplement_test.dart`、`chapter_gap_integration_test.dart`、`chapter_gap_concurrency_test.dart`、`chapter_gap_edge_regression_test.dart` 及 `v5 -> v6` 迁移测试）全绿通过。
+  - 独立高阶只读审计：4 轮隔离逐行复审（全量修复 3 项 P0、6 项 P1 与 4 项 P2 并发/生命周期/边界隐患）最终签发 **`ZERO_ISSUES`**。
+  - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：两轮 `arm64-v8a` Release APK（`30.5 MB`）覆盖安装实测通过；验证《密教家族到神国王朝》在 `抖音小说` 与 `手机小说` 均精准检出缺失 **15 章**（`85、206、280~283、285~288、294、461~464`）、第 284 章菜单精准浮出 `下一章将跳过第 285~288 章`、点击「一键补全」10 秒内实网补齐至 **563 章** 且抽屉顶部副标题原地实时从 `共 548 章` 刷新为 `共 563 章`、补全章均亮出「补」角标、实眼验证补全的第 285 章《引蛇出洞》（13 页）正序完整与原主源第 226 章《白骨之谷》（12 页）严格正序毫发未损、手动刷新详情页后 `563 章` 完好保活且 `adb logcat` 全程零崩溃零异常。

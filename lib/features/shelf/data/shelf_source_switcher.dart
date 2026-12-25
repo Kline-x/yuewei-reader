@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import '../../../core/database/annotation_dao.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/bookmark_dao.dart';
+import '../../../core/storage/book_storage_lock.dart';
 import '../../../core/storage/chapter_file_store.dart';
 import '../../download/download_manager.dart';
 import '../../sources/domain/book_match_models.dart';
@@ -30,107 +31,113 @@ class ShelfSourceSwitcher {
     String? newLastUpdateTime,
   }) async {
     downloadManager.cancelDownload(bookId);
-    await fileStore.clearBookCache(bookId);
 
-    final chapterPairs = newChapters
-        .map((c) => (index: c.index, title: c.title))
-        .toList(growable: false);
+    return BookStorageLock.run(bookId, () async {
+      await fileStore.clearBookCache(bookId);
 
-    var targetIdx = fallbackChapterIndex ?? 0;
-    if (preferredChapterTitle != null && preferredChapterTitle.isNotEmpty) {
-      targetIdx = resolveRemappedChapter(
-        chapterPairs,
-        preferredChapterTitle,
-        targetIdx,
-      ).index;
-    }
-    targetIdx =
-        newChapters.isEmpty ? 0 : targetIdx.clamp(0, newChapters.length - 1);
+      final chapterPairs = newChapters
+          .map((c) => (index: c.index, title: c.title))
+          .toList(growable: false);
 
-    final targetTitle =
-        newChapters.isNotEmpty ? newChapters[targetIdx].title : '';
-    final cleanIntro = SourceCrawlerService.cleanSeoIntro(newIntro ?? '');
-    final cleanCat = SourceCrawlerService.sanitizeBadge(newCategory ?? '');
-    final cleanStatus =
-        SourceCrawlerService.sanitizeBadge(newStatusText ?? '');
-    final cleanLatest = SourceCrawlerService.sanitizeLatestChapter(
-      newLatestChapterTitle ?? '',
-    );
-    final resolvedLatest = cleanLatest.isNotEmpty
-        ? cleanLatest
-        : (newChapters.isNotEmpty ? newChapters.last.title : '');
-    final cleanUpdate =
-        SourceCrawlerService.sanitizeUpdateTime(newLastUpdateTime ?? '');
-    final chapterRows = newChapters
-        .map(
-          (c) => ChaptersCompanion.insert(
-            bookId: bookId,
-            chapterIndex: c.index,
-            title: c.title,
-            url: c.url,
-          ),
-        )
-        .toList();
-
-    await db.transaction(() async {
-      await (db.delete(db.chapters)..where((t) => t.bookId.equals(bookId))).go();
-      if (chapterRows.isNotEmpty) {
-        await db.batch((b) {
-          b.insertAll(db.chapters, chapterRows, mode: InsertMode.insertOrReplace);
-        });
+      var targetIdx = fallbackChapterIndex ?? 0;
+      if (preferredChapterTitle != null && preferredChapterTitle.isNotEmpty) {
+        targetIdx = resolveRemappedChapter(
+          chapterPairs,
+          preferredChapterTitle,
+          targetIdx,
+        ).index;
       }
-      await (db.update(db.books)..where((t) => t.id.equals(bookId))).write(
-        BooksCompanion(
-          sourceId: Value(newSourceId),
-          bookUrl: Value(newBookUrl),
-          tocUrl: Value(newTocUrl),
-          totalChapters: Value(newChapters.length),
-          currentChapterIndex: Value(targetIdx),
-          currentChapterTitle: Value(targetTitle),
-          currentCharOffset: const Value(0),
-          intro: cleanIntro.isNotEmpty ? Value(cleanIntro) : const Value.absent(),
-          category: cleanCat.isNotEmpty ? Value(cleanCat) : const Value.absent(),
-          statusText:
-              cleanStatus.isNotEmpty ? Value(cleanStatus) : const Value.absent(),
-          latestChapterTitle: resolvedLatest.isNotEmpty
-              ? Value(resolvedLatest)
-              : const Value.absent(),
-          lastUpdateTime:
-              cleanUpdate.isNotEmpty ? Value(cleanUpdate) : const Value.absent(),
-          updatedAt: Value(DateTime.now()),
-        ),
+      targetIdx =
+          newChapters.isEmpty ? 0 : targetIdx.clamp(0, newChapters.length - 1);
+
+      final targetTitle =
+          newChapters.isNotEmpty ? newChapters[targetIdx].title : '';
+      final cleanIntro = SourceCrawlerService.cleanSeoIntro(newIntro ?? '');
+      final cleanCat = SourceCrawlerService.sanitizeBadge(newCategory ?? '');
+      final cleanStatus =
+          SourceCrawlerService.sanitizeBadge(newStatusText ?? '');
+      final cleanLatest = SourceCrawlerService.sanitizeLatestChapter(
+        newLatestChapterTitle ?? '',
       );
-      if (newChapters.isNotEmpty) {
-        final existingBookmarks = await db.getBookmarksByBook(bookId);
-        for (final bm in existingBookmarks) {
-          final mapped = resolveRemappedChapter(
-            chapterPairs,
-            bm.chapterTitle,
-            bm.chapterIndex,
-          );
-          final shouldUpdateTitle = bm.chapterTitle.trim().isEmpty ||
-              (mapped.matched &&
-                  normalizeChapterTitleSpaces(bm.chapterTitle) ==
-                      normalizeChapterTitleSpaces(mapped.title) &&
-                  bm.chapterTitle != mapped.title);
-          if (mapped.index != bm.chapterIndex || shouldUpdateTitle) {
-            await (db.update(db.bookmarks)..where((t) => t.id.equals(bm.id)))
-                .write(
-              BookmarksCompanion(
-                chapterIndex: Value(mapped.index),
-                chapterTitle: shouldUpdateTitle
-                    ? Value(mapped.title)
-                    : const Value.absent(),
-              ),
-            );
-          }
+      final resolvedLatest = cleanLatest.isNotEmpty
+          ? cleanLatest
+          : (newChapters.isNotEmpty ? newChapters.last.title : '');
+      final cleanUpdate =
+          SourceCrawlerService.sanitizeUpdateTime(newLastUpdateTime ?? '');
+      final chapterRows = newChapters
+          .map(
+            (c) => ChaptersCompanion.insert(
+              bookId: bookId,
+              chapterIndex: c.index,
+              title: c.title,
+              url: c.url,
+            ),
+          )
+          .toList();
+
+      await db.transaction(() async {
+        await (db.delete(db.chapters)..where((t) => t.bookId.equals(bookId)))
+            .go();
+        if (chapterRows.isNotEmpty) {
+          await db.batch((b) {
+            b.insertAll(db.chapters, chapterRows, mode: InsertMode.insertOrReplace);
+          });
         }
-        await db.remapBookAnnotationChapters(
-          bookId: bookId,
-          newChapters: chapterPairs,
+        await (db.update(db.books)..where((t) => t.id.equals(bookId))).write(
+          BooksCompanion(
+            sourceId: Value(newSourceId),
+            bookUrl: Value(newBookUrl),
+            tocUrl: Value(newTocUrl),
+            totalChapters: Value(newChapters.length),
+            currentChapterIndex: Value(targetIdx),
+            currentChapterTitle: Value(targetTitle),
+            currentCharOffset: const Value(0),
+            intro: cleanIntro.isNotEmpty ? Value(cleanIntro) : const Value.absent(),
+            category: cleanCat.isNotEmpty ? Value(cleanCat) : const Value.absent(),
+            statusText: cleanStatus.isNotEmpty
+                ? Value(cleanStatus)
+                : const Value.absent(),
+            latestChapterTitle: resolvedLatest.isNotEmpty
+                ? Value(resolvedLatest)
+                : const Value.absent(),
+            lastUpdateTime: cleanUpdate.isNotEmpty
+                ? Value(cleanUpdate)
+                : const Value.absent(),
+            updatedAt: Value(DateTime.now()),
+          ),
         );
-      }
+        if (newChapters.isNotEmpty) {
+          final existingBookmarks = await db.getBookmarksByBook(bookId);
+          for (final bm in existingBookmarks) {
+            final mapped = resolveRemappedChapter(
+              chapterPairs,
+              bm.chapterTitle,
+              bm.chapterIndex,
+            );
+            final shouldUpdateTitle = bm.chapterTitle.trim().isEmpty ||
+                (mapped.matched &&
+                    normalizeChapterTitleSpaces(bm.chapterTitle) ==
+                        normalizeChapterTitleSpaces(mapped.title) &&
+                    bm.chapterTitle != mapped.title);
+            if (mapped.index != bm.chapterIndex || shouldUpdateTitle) {
+              await (db.update(db.bookmarks)..where((t) => t.id.equals(bm.id)))
+                  .write(
+                BookmarksCompanion(
+                  chapterIndex: Value(mapped.index),
+                  chapterTitle: shouldUpdateTitle
+                      ? Value(mapped.title)
+                      : const Value.absent(),
+                ),
+              );
+            }
+          }
+          await db.remapBookAnnotationChapters(
+            bookId: bookId,
+            newChapters: chapterPairs,
+          );
+        }
+      });
+      return targetIdx;
     });
-    return targetIdx;
   }
 }

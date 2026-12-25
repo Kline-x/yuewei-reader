@@ -10,6 +10,7 @@ import '../../../design_system/feedback/app_feedback.dart';
 import '../../../design_system/tokens/soft_metrics.dart';
 import '../../../design_system/tokens/soft_tokens.dart';
 import '../../reader/presentation/reader_download_sheet.dart';
+import '../../reader/presentation/reader_gap_supplement_helper.dart';
 import '../../reader/presentation/reader_source_sheet.dart';
 import '../../sources/domain/book_match_models.dart';
 import 'book_detail_custom_actions.dart';
@@ -31,6 +32,7 @@ class BookDetailPage extends ConsumerStatefulWidget {
 class _BookDetailPageState extends ConsumerState<BookDetailPage> {
   final ScrollController _scrollCtrl = ScrollController();
   final GlobalKey _headerKey = GlobalKey();
+  final ReaderGapSupplementController _gapCtrl = ReaderGapSupplementController();
 
   Book? _book;
   List<Chapter> _chapters = const [];
@@ -55,6 +57,7 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
 
   @override
   void dispose() {
+    _gapCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -178,6 +181,7 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
       bookAuthor: b.author,
       currentSourceId: b.sourceId,
       onSelectSource: (rule, hit, chapters) async {
+        _gapCtrl.cancelActive();
         final switched = await BookDetailLoader.applySwitchedSource(
           ref: ref,
           oldBook: b,
@@ -314,6 +318,10 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
                   scrollCtrl: _scrollCtrl, headerKey: _headerKey, displayChapters: displayChapters, book: book,
                 ),
                 onToggleOrder: () => setState(() => _descending = !_descending),
+                gapBanner: ReaderGapSupplementHelper.buildDetailGapBanner(
+                  context: context, ref: ref, book: book, chapters: _chapters, controller: _gapCtrl,
+                  onApplied: (b, chs) => _applyBookUpdate((book: b, chapters: chs)),
+                ),
               ),
             ),
           ),

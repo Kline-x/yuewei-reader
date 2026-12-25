@@ -51,7 +51,17 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
     final resolvedTitle = _session.book?.title ?? widget.bookTitle ?? '';
     final resolvedAuthor = _session.book?.author ?? widget.bookAuthor ?? '';
     final annotationsByChapter = ReaderAnnotationController.groupByChapter(annotations);
-    final isBookmarked = _resolveIsBookmarked(bookmarks, currentSlot, isScrollMode);
+    final isBookmarked = ReaderBookmarkHelper.isSlotBookmarked(
+      bookmarks: bookmarks, chapterIndex: _session.chapterIndex, currentSlot: currentSlot,
+      charAnchorOffset: _session.charAnchorOffset, isScrollMode: isScrollMode,
+    );
+    final gapReport = _gapCtrl.reportFor(_session.book, _session.chapters);
+    final menuGapBanner = _menuVisible
+        ? ReaderGapSupplementHelper.buildReaderMenuBanner(
+            report: gapReport, currentListIndex: _session.chapterIndex, controller: _gapCtrl,
+            paper: paper, topSafe: topSafe, onSupplement: () => unawaited(_runReaderGapSupplement()),
+          )
+        : null;
 
     return ReaderBodyView(
       pagerKey: _pagerKey,
@@ -158,9 +168,14 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
             : _session.chapterIndex;
         unawaited(ReaderSheetsLauncher.openCatalogSheet(
           context: context, chapters: _session.chapters, currentChapterIndex: cur,
+          enableGapDetection: !isLocalBook,
+          onSupplementGaps: isLocalBook ? null : _runReaderGapSupplement,
+          gapController: isLocalBook ? null : _gapCtrl,
           onSelectChapter: _jumpToChapterFromCatalog, runWithGuard: _runWithSheetGuard,
         ));
       },
+      menuGapBanner: menuGapBanner,
+      catalogHasGapBadge: gapReport.hasGaps,
       onOpenBookmarks: () => ReaderSheetsLauncher.openBookmarkSheet(
         context: context, db: _session.db, bookId: widget.bookId, currentChapterIndex: _session.chapterIndex,
         onSelectBookmark: _jumpToBookmark, runWithGuard: _runWithSheetGuard,
@@ -175,14 +190,19 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
       ),
       onToggleDark: () => ref.read(readerSettingsProvider.notifier).toggleDarkQuick(systemBrightness: systemBrightness),
       onOpenTypography: () => ReaderSheetsLauncher.openTypographySheet(
-        context: context,
-        runWithGuard: _runWithSheetGuard,
-        bookId: widget.bookId,
-        currentBookId: widget.bookId,
-        bookTitle: resolvedTitle,
+        context: context, runWithGuard: _runWithSheetGuard,
+        bookId: widget.bookId, currentBookId: widget.bookId, bookTitle: resolvedTitle,
       ),
     );
   }
+
+  Future<({List<Chapter> chapters, int currentChapterIndex})?> _runReaderGapSupplement([
+    void Function(String msg)? onProgress,
+  ]) => ReaderGapSupplementHelper.runForReader(
+        context: context, ref: ref, controller: _gapCtrl, session: _session,
+        onClearPictureCache: () => _pagerKey.currentState?.clearPictureCache(),
+        onProgress: onProgress,
+      );
 
   Future<ChineseVariantMode> _resolveSearchVariant() async {
     final notifier = ref.read(readerSettingsProvider.notifier);
@@ -203,27 +223,6 @@ extension _ReaderPageBodyBuilder on _ReaderPageState {
     if (targetIdx < 0) return;
     _setMenuVisible(false);
     await _locateReader(targetIdx, 0);
-  }
-
-  bool _resolveIsBookmarked(List<Bookmark> bookmarks, PageRenderItem? currentSlot, bool isScrollMode) {
-    final leftHit = ReaderBookmarkHelper.findMatchingBookmark(
-      bookmarks: bookmarks, chapterIndex: _session.chapterIndex, currentItem: currentSlot,
-      charAnchorOffset: _session.charAnchorOffset, isScrollMode: isScrollMode,
-    );
-    if (leftHit != null) return true;
-    if (isScrollMode || currentSlot == null || currentSlot.rightPage == null) return false;
-    return ReaderBookmarkHelper.findMatchingBookmark(
-          bookmarks: bookmarks,
-          chapterIndex: currentSlot.chapterIndex,
-          currentItem: DualPageComposer.buildSlotItem(
-            chapterIndex: currentSlot.chapterIndex, chapterTitle: currentSlot.chapterTitle,
-            pages: [currentSlot.rightPage!], startIndex: 0, bookTitle: currentSlot.bookTitle,
-            isDualPage: false, spineWidth: 0.0,
-          ),
-          charAnchorOffset: _session.charAnchorOffset,
-          isScrollMode: false,
-        ) !=
-        null;
   }
 
   void _startScrollSelection(int chIdx, int charOffset) {

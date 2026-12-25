@@ -4,9 +4,12 @@ import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import '../../core/database/app_database.dart';
+import '../../core/storage/book_storage_lock.dart';
 import '../../core/storage/chapter_file_store.dart';
+import '../reader/domain/chapter_gap_supplement_service.dart';
 import '../reader/engine/content_pipeline.dart';
 import '../sources/data/source_repository.dart';
+import '../sources/domain/book_source_rule.dart';
 import '../sources/engine/source_crawler_service.dart';
 
 enum DownloadTaskStatus {
@@ -109,9 +112,9 @@ class DownloadManager {
       return;
     }
 
-    final rule = await sourceRepo.getRuleById(book.sourceId);
+    final mainRule = await sourceRepo.getRuleById(book.sourceId);
     if (isStale()) return;
-    if (rule == null) {
+    if (mainRule == null) {
       releaseTokenIfCurrent();
       _emit(
         DownloadProgressSnapshot(
@@ -149,6 +152,15 @@ class DownloadManager {
       return;
     }
 
+    final ruleCache = <String, BookSourceRule?>{book.sourceId: mainRule};
+    Future<BookSourceRule?> resolveRuleFor(Chapter ch) async {
+      final sid = ChapterGapSupplementService.resolveEffectiveSourceId(book, ch);
+      if (ruleCache.containsKey(sid)) return ruleCache[sid];
+      final loaded = await sourceRepo.getRuleById(sid);
+      ruleCache[sid] = loaded;
+      return loaded;
+    }
+
     final queue = Queue<Chapter>.from(uncached);
     final total = targets.length;
     var completed = targets.length - uncached.length;
@@ -172,8 +184,14 @@ class DownloadManager {
         if (isStale()) return;
         final ch = queue.removeFirst();
         try {
+          final chRule = await resolveRuleFor(ch);
+          if (isStale()) return;
+          if (chRule == null) {
+            failed++;
+            continue;
+          }
           final paragraphs = await crawler.fetchChapterParagraphs(
-            rule,
+            chRule,
             ch.url,
             chapterTitle: ch.title,
             cancelToken: token,
@@ -184,21 +202,31 @@ class DownloadManager {
             failed++;
           } else {
             final text = pipeline.serializeParagraphs(paragraphs);
-            final bytes = await fileStore.writeChapter(
-              bookId,
-              ch.chapterIndex,
-              text,
-            );
+            final persisted = await BookStorageLock.run(bookId, () async {
+              if (isStale()) return false;
+              final liveBook = await db.getBookById(bookId);
+              final liveCh = await db.getChapterAt(bookId, ch.chapterIndex);
+              if (liveBook == null ||
+                  liveBook.sourceId != book.sourceId ||
+                  liveBook.bookUrl != book.bookUrl ||
+                  liveCh == null ||
+                  liveCh.url != ch.url) {
+                return false;
+              }
+              final bytes = await fileStore.writeChapter(bookId, ch.chapterIndex, text);
+              if (isStale()) return false;
+              await db.markChapterCached(
+                bookId: bookId, chapterIndex: ch.chapterIndex, isCached: true, cachedBytes: bytes,
+              );
+              return true;
+            });
             if (isStale()) return;
-            await db.markChapterCached(
-              bookId: bookId,
-              chapterIndex: ch.chapterIndex,
-              isCached: true,
-              cachedBytes: bytes,
-            );
-            if (isStale()) return;
-            completed++;
-            newlyFetched++;
+            if (persisted) {
+              completed++;
+              newlyFetched++;
+            } else {
+              failed++;
+            }
           }
         } catch (_) {
           if (isStale()) return;

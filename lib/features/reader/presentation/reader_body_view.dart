@@ -86,6 +86,8 @@ class ReaderBodyView extends StatelessWidget {
     this.imageCacheVersion = 0,
     this.onTryTapImage,
     this.onTapScrollImage,
+    this.menuGapBanner,
+    this.catalogHasGapBadge = false,
   });
 
   final GlobalKey<ReaderPagerViewsState> pagerKey;
@@ -150,6 +152,8 @@ class ReaderBodyView extends StatelessWidget {
   final ChapterFileStore? fileStore;
   final Map<String, ui.Image> resolvedImages;
   final ValueChanged<ChapterImageToken>? onTapScrollImage;
+  final Widget? menuGapBanner;
+  final bool catalogHasGapBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -264,6 +268,7 @@ class ReaderBodyView extends StatelessWidget {
             onAddToShelf: onAddToShelf,
             onOpenDownload: onOpenDownload,
           ),
+          ?menuGapBanner,
           ReaderBottomBar(
             paper: paper,
             botSafe: botSafe,
@@ -276,6 +281,7 @@ class ReaderBodyView extends StatelessWidget {
             onOpenSearch: onOpenSearch,
             onToggleDark: onToggleDark,
             onOpenTypography: onOpenTypography,
+            catalogHasGapBadge: catalogHasGapBadge,
           ),
         ],
       ],

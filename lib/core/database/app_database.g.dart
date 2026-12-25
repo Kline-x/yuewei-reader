@@ -2106,6 +2106,17 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _supplementSourceIdMeta =
+      const VerificationMeta('supplementSourceId');
+  @override
+  late final GeneratedColumn<String> supplementSourceId =
+      GeneratedColumn<String>(
+        'supplement_source_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     bookId,
@@ -2114,6 +2125,7 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     url,
     isCached,
     cachedBytes,
+    supplementSourceId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2177,6 +2189,15 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
         ),
       );
     }
+    if (data.containsKey('supplement_source_id')) {
+      context.handle(
+        _supplementSourceIdMeta,
+        supplementSourceId.isAcceptableOrUnknown(
+          data['supplement_source_id']!,
+          _supplementSourceIdMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2210,6 +2231,10 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
         DriftSqlType.int,
         data['${effectivePrefix}cached_bytes'],
       )!,
+      supplementSourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}supplement_source_id'],
+      ),
     );
   }
 
@@ -2226,6 +2251,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
   final String url;
   final bool isCached;
   final int cachedBytes;
+  final String? supplementSourceId;
   const Chapter({
     required this.bookId,
     required this.chapterIndex,
@@ -2233,6 +2259,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     required this.url,
     required this.isCached,
     required this.cachedBytes,
+    this.supplementSourceId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2243,6 +2270,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     map['url'] = Variable<String>(url);
     map['is_cached'] = Variable<bool>(isCached);
     map['cached_bytes'] = Variable<int>(cachedBytes);
+    if (!nullToAbsent || supplementSourceId != null) {
+      map['supplement_source_id'] = Variable<String>(supplementSourceId);
+    }
     return map;
   }
 
@@ -2254,6 +2284,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       url: Value(url),
       isCached: Value(isCached),
       cachedBytes: Value(cachedBytes),
+      supplementSourceId: supplementSourceId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(supplementSourceId),
     );
   }
 
@@ -2269,6 +2302,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       url: serializer.fromJson<String>(json['url']),
       isCached: serializer.fromJson<bool>(json['isCached']),
       cachedBytes: serializer.fromJson<int>(json['cachedBytes']),
+      supplementSourceId: serializer.fromJson<String?>(
+        json['supplementSourceId'],
+      ),
     );
   }
   @override
@@ -2281,6 +2317,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       'url': serializer.toJson<String>(url),
       'isCached': serializer.toJson<bool>(isCached),
       'cachedBytes': serializer.toJson<int>(cachedBytes),
+      'supplementSourceId': serializer.toJson<String?>(supplementSourceId),
     };
   }
 
@@ -2291,6 +2328,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     String? url,
     bool? isCached,
     int? cachedBytes,
+    Value<String?> supplementSourceId = const Value.absent(),
   }) => Chapter(
     bookId: bookId ?? this.bookId,
     chapterIndex: chapterIndex ?? this.chapterIndex,
@@ -2298,6 +2336,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     url: url ?? this.url,
     isCached: isCached ?? this.isCached,
     cachedBytes: cachedBytes ?? this.cachedBytes,
+    supplementSourceId: supplementSourceId.present
+        ? supplementSourceId.value
+        : this.supplementSourceId,
   );
   Chapter copyWithCompanion(ChaptersCompanion data) {
     return Chapter(
@@ -2311,6 +2352,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       cachedBytes: data.cachedBytes.present
           ? data.cachedBytes.value
           : this.cachedBytes,
+      supplementSourceId: data.supplementSourceId.present
+          ? data.supplementSourceId.value
+          : this.supplementSourceId,
     );
   }
 
@@ -2322,14 +2366,22 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           ..write('title: $title, ')
           ..write('url: $url, ')
           ..write('isCached: $isCached, ')
-          ..write('cachedBytes: $cachedBytes')
+          ..write('cachedBytes: $cachedBytes, ')
+          ..write('supplementSourceId: $supplementSourceId')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(bookId, chapterIndex, title, url, isCached, cachedBytes);
+  int get hashCode => Object.hash(
+    bookId,
+    chapterIndex,
+    title,
+    url,
+    isCached,
+    cachedBytes,
+    supplementSourceId,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2339,7 +2391,8 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           other.title == this.title &&
           other.url == this.url &&
           other.isCached == this.isCached &&
-          other.cachedBytes == this.cachedBytes);
+          other.cachedBytes == this.cachedBytes &&
+          other.supplementSourceId == this.supplementSourceId);
 }
 
 class ChaptersCompanion extends UpdateCompanion<Chapter> {
@@ -2349,6 +2402,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
   final Value<String> url;
   final Value<bool> isCached;
   final Value<int> cachedBytes;
+  final Value<String?> supplementSourceId;
   final Value<int> rowid;
   const ChaptersCompanion({
     this.bookId = const Value.absent(),
@@ -2357,6 +2411,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     this.url = const Value.absent(),
     this.isCached = const Value.absent(),
     this.cachedBytes = const Value.absent(),
+    this.supplementSourceId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ChaptersCompanion.insert({
@@ -2366,6 +2421,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     required String url,
     this.isCached = const Value.absent(),
     this.cachedBytes = const Value.absent(),
+    this.supplementSourceId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : bookId = Value(bookId),
        chapterIndex = Value(chapterIndex),
@@ -2378,6 +2434,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Expression<String>? url,
     Expression<bool>? isCached,
     Expression<int>? cachedBytes,
+    Expression<String>? supplementSourceId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2387,6 +2444,8 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       if (url != null) 'url': url,
       if (isCached != null) 'is_cached': isCached,
       if (cachedBytes != null) 'cached_bytes': cachedBytes,
+      if (supplementSourceId != null)
+        'supplement_source_id': supplementSourceId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2398,6 +2457,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Value<String>? url,
     Value<bool>? isCached,
     Value<int>? cachedBytes,
+    Value<String?>? supplementSourceId,
     Value<int>? rowid,
   }) {
     return ChaptersCompanion(
@@ -2407,6 +2467,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       url: url ?? this.url,
       isCached: isCached ?? this.isCached,
       cachedBytes: cachedBytes ?? this.cachedBytes,
+      supplementSourceId: supplementSourceId ?? this.supplementSourceId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2432,6 +2493,9 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     if (cachedBytes.present) {
       map['cached_bytes'] = Variable<int>(cachedBytes.value);
     }
+    if (supplementSourceId.present) {
+      map['supplement_source_id'] = Variable<String>(supplementSourceId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2447,6 +2511,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
           ..write('url: $url, ')
           ..write('isCached: $isCached, ')
           ..write('cachedBytes: $cachedBytes, ')
+          ..write('supplementSourceId: $supplementSourceId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -6238,6 +6303,7 @@ typedef $$ChaptersTableCreateCompanionBuilder =
       required String url,
       Value<bool> isCached,
       Value<int> cachedBytes,
+      Value<String?> supplementSourceId,
       Value<int> rowid,
     });
 typedef $$ChaptersTableUpdateCompanionBuilder =
@@ -6248,6 +6314,7 @@ typedef $$ChaptersTableUpdateCompanionBuilder =
       Value<String> url,
       Value<bool> isCached,
       Value<int> cachedBytes,
+      Value<String?> supplementSourceId,
       Value<int> rowid,
     });
 
@@ -6287,6 +6354,11 @@ class $$ChaptersTableFilterComposer
 
   ColumnFilters<int> get cachedBytes => $composableBuilder(
     column: $table.cachedBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get supplementSourceId => $composableBuilder(
+    column: $table.supplementSourceId,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -6329,6 +6401,11 @@ class $$ChaptersTableOrderingComposer
     column: $table.cachedBytes,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get supplementSourceId => $composableBuilder(
+    column: $table.supplementSourceId,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ChaptersTableAnnotationComposer
@@ -6359,6 +6436,11 @@ class $$ChaptersTableAnnotationComposer
 
   GeneratedColumn<int> get cachedBytes => $composableBuilder(
     column: $table.cachedBytes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get supplementSourceId => $composableBuilder(
+    column: $table.supplementSourceId,
     builder: (column) => column,
   );
 }
@@ -6397,6 +6479,7 @@ class $$ChaptersTableTableManager
                 Value<String> url = const Value.absent(),
                 Value<bool> isCached = const Value.absent(),
                 Value<int> cachedBytes = const Value.absent(),
+                Value<String?> supplementSourceId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChaptersCompanion(
                 bookId: bookId,
@@ -6405,6 +6488,7 @@ class $$ChaptersTableTableManager
                 url: url,
                 isCached: isCached,
                 cachedBytes: cachedBytes,
+                supplementSourceId: supplementSourceId,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6415,6 +6499,7 @@ class $$ChaptersTableTableManager
                 required String url,
                 Value<bool> isCached = const Value.absent(),
                 Value<int> cachedBytes = const Value.absent(),
+                Value<String?> supplementSourceId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChaptersCompanion.insert(
                 bookId: bookId,
@@ -6423,6 +6508,7 @@ class $$ChaptersTableTableManager
                 url: url,
                 isCached: isCached,
                 cachedBytes: cachedBytes,
+                supplementSourceId: supplementSourceId,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

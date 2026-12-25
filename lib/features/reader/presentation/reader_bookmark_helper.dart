@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/bookmark_dao.dart';
 import '../../../design_system/feedback/app_feedback.dart';
+import '../engine/dual_page_composer.dart';
 import '../engine/reader_page_slot.dart';
 
 /// 阅读器字符级书签辅助器（分页区间/滚动窗口查重、48 字摘录清洗与快速切换）
@@ -47,6 +48,43 @@ class ReaderBookmarkHelper {
       }
     }
     return nearest;
+  }
+
+  /// 判断单页或双页对开当前视口是否命中书签
+  static bool isSlotBookmarked({
+    required List<Bookmark> bookmarks,
+    required int chapterIndex,
+    required PageRenderItem? currentSlot,
+    required int charAnchorOffset,
+    required bool isScrollMode,
+  }) {
+    final leftHit = findMatchingBookmark(
+      bookmarks: bookmarks,
+      chapterIndex: chapterIndex,
+      currentItem: currentSlot,
+      charAnchorOffset: charAnchorOffset,
+      isScrollMode: isScrollMode,
+    );
+    if (leftHit != null) return true;
+    if (isScrollMode || currentSlot == null || currentSlot.rightPage == null) {
+      return false;
+    }
+    return findMatchingBookmark(
+          bookmarks: bookmarks,
+          chapterIndex: currentSlot.chapterIndex,
+          currentItem: DualPageComposer.buildSlotItem(
+            chapterIndex: currentSlot.chapterIndex,
+            chapterTitle: currentSlot.chapterTitle,
+            pages: [currentSlot.rightPage!],
+            startIndex: 0,
+            bookTitle: currentSlot.bookTitle,
+            isDualPage: false,
+            spineWidth: 0.0,
+          ),
+          charAnchorOffset: charAnchorOffset,
+          isScrollMode: false,
+        ) !=
+        null;
   }
 
   /// 清洗摘录：去掉全角缩进与多余空行，安全截取前 48 字（不拆断 Emoji/生僻字）

@@ -101,8 +101,8 @@ void main() {
       expect(syncFile.existsSync(), isTrue);
       expect(ChapterFileStore.resolveLocalCoverFileSync('local_cover://../../etc/passwd'), isNull);
 
-      // 数据库 v5 索引核验
-      expect(db.schemaVersion, 5);
+      // 数据库 v6 索引核验
+      expect(db.schemaVersion, 6);
       final idxRows = await db
           .customSelect("SELECT name FROM sqlite_master WHERE type = 'index'")
           .get();

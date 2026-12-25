@@ -20,6 +20,7 @@ import '../engine/reader_page_slot.dart';
 import 'reader_annotation_controller.dart';
 import 'reader_body_view.dart';
 import 'reader_bookmark_helper.dart';
+import 'reader_gap_supplement_helper.dart';
 import 'reader_image_viewer_sheet.dart';
 import 'reader_pager_views.dart';
 import 'reader_session_controller.dart';
@@ -56,6 +57,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   final GlobalKey<ReaderPagerViewsState> _pagerKey = GlobalKey();
   late final ReaderSessionController _session;
   late final ReaderAnnotationController _annCtrl;
+  final ReaderGapSupplementController _gapCtrl = ReaderGapSupplementController();
   late final TtsController _ttsNotifier;
   late final WebdavAutoSyncController _webdavAutoSync;
   late final Stream<List<Bookmark>> _bookmarksStream;
@@ -138,6 +140,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     HostBridge.instance.keepScreenOn(false);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _annCtrl.dispose();
+    _gapCtrl.dispose();
     _session.dispose();
     // 仅在启用且已配置 WebDAV 时触发防抖同步，避免未配置环境下挂起无用 Timer
     if (_webdavSyncState.enabled &&
@@ -266,6 +269,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     }
     if (!mounted) return;
     _pagerKey.currentState?.clearPictureCache();
+    _gapCtrl.cancelActive();
+    _gapCtrl.resetDismissed();
     _session.updateSourceData(updatedBook, updatedChapters);
     _setMenuVisible(false);
     await _session.loadChapter(jumpIndex);
@@ -298,7 +303,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
             builder: (context, annSnap) {
               final annotations = annSnap.data ?? const <Annotation>[];
               return AnimatedBuilder(
-                animation: Listenable.merge([_session, _annCtrl]),
+                animation: Listenable.merge([_session, _annCtrl, _gapCtrl]),
                 builder: (context, _) {
                   _syncHostControls(settings, isTtsActive: ttsForBook);
                   return PopScope(

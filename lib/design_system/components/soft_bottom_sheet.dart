@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../tokens/soft_metrics.dart';
 import '../tokens/soft_tokens.dart';
@@ -8,6 +9,7 @@ class SoftBottomSheet extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.subtitleListenable,
     this.headerIcon,
     this.headerAction,
     this.maxHeightFactor = 0.85,
@@ -16,6 +18,7 @@ class SoftBottomSheet extends StatelessWidget {
 
   final String title;
   final String? subtitle;
+  final ValueListenable<String>? subtitleListenable;
   final IconData? headerIcon;
   final Widget? headerAction;
   final double maxHeightFactor;
@@ -25,6 +28,7 @@ class SoftBottomSheet extends StatelessWidget {
     BuildContext context, {
     required String title,
     String? subtitle,
+    ValueListenable<String>? subtitleListenable,
     IconData? headerIcon,
     Widget? headerAction,
     double maxHeightFactor = 0.85,
@@ -38,6 +42,7 @@ class SoftBottomSheet extends StatelessWidget {
       builder: (sheetContext) => SoftBottomSheet(
         title: title,
         subtitle: subtitle,
+        subtitleListenable: subtitleListenable,
         headerIcon: headerIcon,
         headerAction: headerAction,
         maxHeightFactor: maxHeightFactor,
@@ -118,7 +123,24 @@ class SoftBottomSheet extends StatelessWidget {
                               style: SoftTypography.sectionTitle
                                   .copyWith(color: tokens.textPrimary),
                             ),
-                            if (subtitle != null && subtitle!.isNotEmpty) ...[
+                            if (subtitleListenable != null)
+                              ValueListenableBuilder<String>(
+                                valueListenable: subtitleListenable!,
+                                builder: (_, text, _) => text.isEmpty
+                                    ? const SizedBox.shrink()
+                                    : Padding(
+                                        padding: const EdgeInsets.only(top: 2.0),
+                                        child: Text(
+                                          text,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: SoftTypography.caption.copyWith(
+                                            color: tokens.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                              )
+                            else if (subtitle != null && subtitle!.isNotEmpty) ...[
                               const SizedBox(height: 2.0),
                               Text(
                                 subtitle!,

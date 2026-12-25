@@ -125,6 +125,7 @@ class ReaderBottomBar extends StatefulWidget {
     this.onOpenSource,
     required this.onToggleDark,
     required this.onOpenTypography,
+    this.catalogHasGapBadge = false,
   });
 
   final ReaderPaperTheme paper;
@@ -139,6 +140,7 @@ class ReaderBottomBar extends StatefulWidget {
   final VoidCallback? onOpenSource;
   final VoidCallback onToggleDark;
   final VoidCallback onOpenTypography;
+  final bool catalogHasGapBadge;
 
   @override
   State<ReaderBottomBar> createState() => _ReaderBottomBarState();
@@ -209,7 +211,13 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _BottomAction(icon: Icons.format_list_bulleted_rounded, label: '目录', color: widget.paper.textColor, onTap: widget.onOpenCatalog),
+                _BottomAction(
+                  icon: Icons.format_list_bulleted_rounded,
+                  label: '目录',
+                  color: widget.paper.textColor,
+                  badgeColor: widget.catalogHasGapBadge ? widget.paper.accent : null,
+                  onTap: widget.onOpenCatalog,
+                ),
                 _BottomAction(icon: Icons.bookmarks_outlined, label: '书签', color: widget.paper.textColor, onTap: widget.onOpenBookmarks ?? _noop),
                 _BottomAction(icon: Icons.search_rounded, label: '搜索', color: widget.paper.textColor, onTap: widget.onOpenSearch ?? _noop),
                 _BottomAction(
@@ -228,12 +236,19 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
 }
 
 class _BottomAction extends StatelessWidget {
-  const _BottomAction({required this.icon, required this.label, required this.color, required this.onTap});
+  const _BottomAction({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+    this.badgeColor,
+  });
 
   final IconData icon;
   final String label;
   final Color color;
   final VoidCallback onTap;
+  final Color? badgeColor;
 
   @override
   Widget build(BuildContext context) {
@@ -246,7 +261,25 @@ class _BottomAction extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 20.0, color: color),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(icon, size: 20.0, color: color),
+                if (badgeColor != null)
+                  Positioned(
+                    top: -2.0,
+                    right: -4.0,
+                    child: Container(
+                      width: 6.5,
+                      height: 6.5,
+                      decoration: BoxDecoration(
+                        color: badgeColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             const SizedBox(height: 3.0),
             Text(label, style: SoftTypography.micro.copyWith(color: color)),
           ],

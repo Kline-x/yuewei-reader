@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../core/database/app_database.dart';
+import '../../core/storage/book_storage_lock.dart';
 import '../../core/storage/chapter_file_store.dart';
+import '../reader/domain/chapter_gap_supplement_service.dart';
 import '../reader/domain/chinese_variant_converter.dart';
 import '../reader/domain/purge_rule_engine.dart';
 import '../reader/domain/purge_rule_repository.dart';
@@ -76,7 +78,12 @@ class TtsBackgroundChapterLoader {
         return null;
       }
 
-      final rule = await sourceRepo.getRuleById(book.sourceId);
+      final effectiveSourceId =
+          ChapterGapSupplementService.resolveEffectiveSourceId(
+        book,
+        targetChapter,
+      );
+      final rule = await sourceRepo.getRuleById(effectiveSourceId);
       if (rule == null) return null;
 
       final paragraphs = await crawler.fetchChapterParagraphs(
@@ -86,29 +93,30 @@ class TtsBackgroundChapterLoader {
       );
 
       if (paragraphs.isNotEmpty) {
-        final latestBook = await db.getBookById(bookId);
-        if (latestBook == null ||
-            latestBook.sourceId != book.sourceId ||
-            latestBook.bookUrl != book.bookUrl) {
-          return null;
-        }
-        final bytes = await fileStore.writeChapter(
-          bookId,
-          targetChapterIndex,
-          pipeline.serializeParagraphs(paragraphs),
-        );
-        final afterWriteBook = await db.getBookById(bookId);
-        if (afterWriteBook == null ||
-            afterWriteBook.sourceId != book.sourceId ||
-            afterWriteBook.bookUrl != book.bookUrl) {
-          return null;
-        }
-        await db.markChapterCached(
-          bookId: bookId,
-          chapterIndex: targetChapterIndex,
-          isCached: true,
-          cachedBytes: bytes,
-        );
+        final persisted = await BookStorageLock.run(bookId, () async {
+          final latestBook = await db.getBookById(bookId);
+          final latestCh = await db.getChapterAt(bookId, targetChapterIndex);
+          if (latestBook == null ||
+              latestBook.sourceId != book.sourceId ||
+              latestBook.bookUrl != book.bookUrl ||
+              latestCh == null ||
+              latestCh.url != targetChapter!.url) {
+            return false;
+          }
+          final bytes = await fileStore.writeChapter(
+            bookId,
+            targetChapterIndex,
+            pipeline.serializeParagraphs(paragraphs),
+          );
+          await db.markChapterCached(
+            bookId: bookId,
+            chapterIndex: targetChapterIndex,
+            isCached: true,
+            cachedBytes: bytes,
+          );
+          return true;
+        });
+        if (!persisted) return null;
       }
 
       final transformed = await _applyReadTransforms(bookId, paragraphs);

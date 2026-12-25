@@ -66,6 +66,13 @@ class SourceRepository {
             .map((row) => row.read(db.books.sourceId))
             .whereType<String>()
             .toSet();
+        final supQuery = db.selectOnly(db.chapters, distinct: true)
+          ..addColumns([db.chapters.supplementSourceId])
+          ..where(db.chapters.supplementSourceId.isNotNull());
+        for (final row in await supQuery.get()) {
+          final sid = row.read(db.chapters.supplementSourceId);
+          if (sid != null && sid.isNotEmpty) usedSourceIds.add(sid);
+        }
         final deletableIds = obsoleteBuiltins
             .map((o) => o.id)
             .where((id) => !usedSourceIds.contains(id))

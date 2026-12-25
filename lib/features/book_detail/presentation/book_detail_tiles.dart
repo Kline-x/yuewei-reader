@@ -4,6 +4,7 @@ import '../../../design_system/components/soft_button.dart';
 import '../../../design_system/components/soft_card.dart';
 import '../../../design_system/tokens/soft_metrics.dart';
 import '../../../design_system/tokens/soft_tokens.dart';
+import '../../reader/presentation/reader_catalog_gap_banner.dart';
 
 /// 书籍详情页顶部导航栏（返回、刷新元数据与换源/本地标签）
 class BookDetailTopBar extends StatelessWidget {
@@ -130,8 +131,12 @@ class BookDetailChapterTile extends StatelessWidget {
                 fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w400,
               ),
             ),
-            trailing: isCurrent
-                ? Container(
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ChapterSupplementBadge(chapter: chapter),
+                if (isCurrent)
+                  Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8.0,
                       vertical: 2.0,
@@ -145,13 +150,14 @@ class BookDetailChapterTile extends StatelessWidget {
                       style: SoftTypography.micro.copyWith(color: tokens.accent),
                     ),
                   )
-                : (chapter.isCached
-                    ? Icon(
-                        Icons.offline_pin_rounded,
-                        size: 15.0,
-                        color: tokens.textTertiary,
-                      )
-                    : null),
+                else if (chapter.isCached)
+                  Icon(
+                    Icons.offline_pin_rounded,
+                    size: 15.0,
+                    color: tokens.textTertiary,
+                  ),
+              ],
+            ),
             onTap: onTap,
           ),
         ),

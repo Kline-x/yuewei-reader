@@ -250,6 +250,7 @@ class ShelfAutoUpdateScheduler {
 
 final shelfAutoUpdateSchedulerProvider = Provider<ShelfAutoUpdateScheduler>((ref) {
   final db = ref.watch(appDatabaseProvider);
+  final downloadManager = ref.watch(downloadManagerProvider);
   final scheduler = ShelfAutoUpdateScheduler(
     db: db,
     checker: ShelfUpdateChecker(
@@ -257,9 +258,10 @@ final shelfAutoUpdateSchedulerProvider = Provider<ShelfAutoUpdateScheduler>((ref
       sourceRepo: ref.watch(sourceRepositoryProvider),
       crawler: ref.watch(crawlerServiceProvider),
       fileStore: ref.watch(chapterFileStoreProvider),
+      downloadManager: downloadManager,
       maxConcurrency: 3,
     ),
-    downloadManager: ref.watch(downloadManagerProvider),
+    downloadManager: downloadManager,
   );
   ref.onDispose(scheduler.dispose);
   return scheduler;

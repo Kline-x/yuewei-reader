@@ -25,7 +25,7 @@ class AppDatabase extends _$AppDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -83,6 +83,16 @@ class AppDatabase extends _$AppDatabase {
           ..where((t) => t.bookId.equals(bookId))
           ..orderBy([(t) => OrderingTerm.asc(t.chapterIndex)]))
         .get();
+  }
+
+  /// 按联合主键精准查询单条章节记录（用于并发写盘防串章核验）
+  Future<Chapter?> getChapterAt(String bookId, int chapterIndex) {
+    return (select(chapters)
+          ..where(
+            (t) =>
+                t.bookId.equals(bookId) & t.chapterIndex.equals(chapterIndex),
+          ))
+        .getSingleOrNull();
   }
 
   Stream<List<Chapter>> watchChaptersByBook(String bookId) {

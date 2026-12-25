@@ -29,6 +29,7 @@ class BookDetailHeaderSection extends StatelessWidget {
     required this.onToggleOrder,
     this.onTapCover,
     this.onLocalAction,
+    this.gapBanner,
   });
 
   final Book book;
@@ -47,6 +48,7 @@ class BookDetailHeaderSection extends StatelessWidget {
   final VoidCallback onToggleOrder;
   final VoidCallback? onTapCover;
   final VoidCallback? onLocalAction;
+  final Widget? gapBanner;
 
   @override
   Widget build(BuildContext context) {
@@ -218,6 +220,10 @@ class BookDetailHeaderSection extends StatelessWidget {
             ),
           ],
         ),
+        if (gapBanner != null) ...[
+          const SizedBox(height: SoftSpacing.sm),
+          gapBanner!,
+        ],
       ],
     );
   }

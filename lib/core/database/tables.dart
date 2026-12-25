@@ -59,6 +59,7 @@ class Chapters extends Table {
   TextColumn get url => text()();
   BoolColumn get isCached => boolean().withDefault(const Constant(false))();
   IntColumn get cachedBytes => integer().withDefault(const Constant(0))();
+  TextColumn get supplementSourceId => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {bookId, chapterIndex};

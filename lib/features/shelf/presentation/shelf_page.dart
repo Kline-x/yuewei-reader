@@ -142,6 +142,7 @@ class _ShelfPageState extends ConsumerState<ShelfPage> with WidgetsBindingObserv
         sourceRepo: ref.read(sourceRepositoryProvider),
         crawler: ref.read(crawlerServiceProvider),
         fileStore: ref.read(chapterFileStoreProvider),
+        downloadManager: ref.read(downloadManagerProvider),
       ).checkAll();
       if (!mounted) return;
       if (res.updated > 0) {

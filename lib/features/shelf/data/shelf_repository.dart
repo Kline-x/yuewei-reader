@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/bookmark_dao.dart';
+import '../../../core/storage/book_storage_lock.dart';
 import '../../../core/storage/chapter_file_store.dart';
 import '../../download/download_manager.dart';
 import '../../sources/domain/book_match_models.dart';
@@ -72,99 +73,117 @@ class ShelfRepository {
     required List<ParsedChapterEntry> chapters,
     bool putInShelf = false,
   }) async {
-    final existing = await db.getBookById(bookId);
-    final now = DateTime.now();
-    final cleanTitle = SourceSearchHit.normalizeBookKey(title);
+    return BookStorageLock.run(bookId, () async {
+      final existing = await db.getBookById(bookId);
+      final now = DateTime.now();
+      final cleanTitle = SourceSearchHit.normalizeBookKey(title);
 
-    final cleanNewIntro = SourceCrawlerService.cleanSeoIntro(intro);
-    final cleanOldIntro = SourceCrawlerService.cleanSeoIntro(existing?.intro ?? '');
-    final cleanNewCat = SourceCrawlerService.sanitizeBadge(category);
-    final cleanOldCat = SourceCrawlerService.sanitizeBadge(existing?.category ?? '');
-    final cleanNewStatus = SourceCrawlerService.sanitizeBadge(statusText);
-    final cleanOldStatus = SourceCrawlerService.sanitizeBadge(existing?.statusText ?? '');
-    final cleanNewLatest = SourceCrawlerService.sanitizeLatestChapter(latestChapterTitle);
-    final fallbackLatest = chapters.isNotEmpty ? chapters.last.title : '';
-    final resolvedLatest = cleanNewLatest.isNotEmpty
-        ? cleanNewLatest
-        : (fallbackLatest.isNotEmpty
-            ? fallbackLatest
-            : (existing?.latestChapterTitle ?? ''));
-    final cleanNewUpdate = SourceCrawlerService.sanitizeUpdateTime(lastUpdateTime);
-    final cleanOldUpdate =
-        SourceCrawlerService.sanitizeUpdateTime(existing?.lastUpdateTime ?? '');
+      final cleanNewIntro = SourceCrawlerService.cleanSeoIntro(intro);
+      final cleanOldIntro = SourceCrawlerService.cleanSeoIntro(existing?.intro ?? '');
+      final cleanNewCat = SourceCrawlerService.sanitizeBadge(category);
+      final cleanOldCat = SourceCrawlerService.sanitizeBadge(existing?.category ?? '');
+      final cleanNewStatus = SourceCrawlerService.sanitizeBadge(statusText);
+      final cleanOldStatus = SourceCrawlerService.sanitizeBadge(existing?.statusText ?? '');
+      final cleanNewLatest = SourceCrawlerService.sanitizeLatestChapter(latestChapterTitle);
+      final fallbackLatest = chapters.isNotEmpty ? chapters.last.title : '';
+      final resolvedLatest = cleanNewLatest.isNotEmpty
+          ? cleanNewLatest
+          : (fallbackLatest.isNotEmpty
+              ? fallbackLatest
+              : (existing?.latestChapterTitle ?? ''));
+      final cleanNewUpdate = SourceCrawlerService.sanitizeUpdateTime(lastUpdateTime);
+      final cleanOldUpdate =
+          SourceCrawlerService.sanitizeUpdateTime(existing?.lastUpdateTime ?? '');
 
-    final cleanNewCover = BookMetadataSanitizer.sanitizeCoverUrl(coverUrl);
-    final cleanOldCover =
-        BookMetadataSanitizer.sanitizeCoverUrl(existing?.coverUrl ?? '');
-    final isSameSource = existing != null && existing.sourceId == sourceId;
-    List<ChaptersCompanion>? chapterRows;
-    if (chapters.isNotEmpty) {
-      if (isSameSource) {
-        final oldChapters = await db.getChaptersByBook(bookId);
-        chapterRows = await ChapterCacheMigrator.prepareMergedChapterRows(
-          bookId: bookId,
-          oldChapters: oldChapters,
-          newChapters: chapters,
-          fileStore: fileStore,
+      final cleanNewCover = BookMetadataSanitizer.sanitizeCoverUrl(coverUrl);
+      final cleanOldCover =
+          BookMetadataSanitizer.sanitizeCoverUrl(existing?.coverUrl ?? '');
+      final isSameSource = existing != null && existing.sourceId == sourceId;
+      MergedRefreshResult? sameSourceRefresh;
+      List<ChaptersCompanion>? chapterRows;
+      if (chapters.isNotEmpty) {
+        if (isSameSource) {
+          downloadManager.cancelDownload(bookId);
+          final oldChapters = await db.getChaptersByBook(bookId);
+          sameSourceRefresh = await ChapterCacheMigrator.prepareMergedRefresh(
+            bookId: bookId,
+            oldChapters: oldChapters,
+            newChapters: chapters,
+            fileStore: fileStore,
+          );
+          chapterRows = sameSourceRefresh.rows;
+        } else {
+          chapterRows = chapters
+              .map((c) => ChaptersCompanion.insert(
+                    bookId: bookId, chapterIndex: c.index, title: c.title, url: c.url))
+              .toList();
+        }
+      }
+
+      await db.transaction(() async {
+        await db.upsertBook(
+          BooksCompanion(
+            id: Value(bookId),
+            title: Value(title),
+            cleanTitle: Value(cleanTitle),
+            author: Value(author),
+            coverUrl: Value(cleanNewCover.isNotEmpty ? cleanNewCover : cleanOldCover),
+            intro: Value(cleanNewIntro.isNotEmpty ? cleanNewIntro : cleanOldIntro),
+            category: Value(cleanNewCat.isNotEmpty ? cleanNewCat : cleanOldCat),
+            statusText: Value(
+              cleanNewStatus.isNotEmpty
+                  ? cleanNewStatus
+                  : (cleanOldStatus.isNotEmpty ? cleanOldStatus : '连载中'),
+            ),
+            latestChapterTitle: Value(resolvedLatest),
+            lastUpdateTime: Value(
+              cleanNewUpdate.isNotEmpty ? cleanNewUpdate : cleanOldUpdate,
+            ),
+            sourceId: Value(sourceId),
+            bookUrl: Value(bookUrl),
+            tocUrl: Value(tocUrl),
+            totalChapters: Value(
+              chapterRows != null
+                  ? chapterRows.length
+                  : (existing?.totalChapters ?? 0),
+            ),
+            currentChapterIndex: Value(existing?.currentChapterIndex ?? 0),
+            currentChapterTitle: Value(
+              existing?.currentChapterTitle.isNotEmpty == true
+                  ? existing!.currentChapterTitle
+                  : (chapters.isNotEmpty
+                      ? chapters[(existing?.currentChapterIndex ?? 0)
+                              .clamp(0, chapters.length - 1)]
+                          .title
+                      : ''),
+            ),
+            currentCharOffset: Value(existing?.currentCharOffset ?? 0),
+            hasEverRead: Value(existing?.hasEverRead ?? false),
+            isPinned: Value(existing?.isPinned ?? false),
+            isInShelf: Value((existing?.isInShelf ?? false) || putInShelf),
+            lastReadAt: Value(existing?.lastReadAt),
+            addedAt: Value(existing?.addedAt ?? (putInShelf ? now : null)),
+            updatedAt: Value(now),
+          ),
         );
-      } else {
-        chapterRows = chapters
-            .map((c) => ChaptersCompanion.insert(
-                  bookId: bookId, chapterIndex: c.index, title: c.title, url: c.url))
-            .toList();
-      }
-    }
 
-    await db.transaction(() async {
-      await db.upsertBook(
-        BooksCompanion(
-          id: Value(bookId),
-          title: Value(title),
-          cleanTitle: Value(cleanTitle),
-          author: Value(author),
-          coverUrl: Value(cleanNewCover.isNotEmpty ? cleanNewCover : cleanOldCover),
-          intro: Value(cleanNewIntro.isNotEmpty ? cleanNewIntro : cleanOldIntro),
-          category: Value(cleanNewCat.isNotEmpty ? cleanNewCat : cleanOldCat),
-          statusText: Value(
-            cleanNewStatus.isNotEmpty
-                ? cleanNewStatus
-                : (cleanOldStatus.isNotEmpty ? cleanOldStatus : '连载中'),
-          ),
-          latestChapterTitle: Value(resolvedLatest),
-          lastUpdateTime: Value(
-            cleanNewUpdate.isNotEmpty ? cleanNewUpdate : cleanOldUpdate,
-          ),
-          sourceId: Value(sourceId),
-          bookUrl: Value(bookUrl),
-          tocUrl: Value(tocUrl),
-          totalChapters: Value(
-            chapters.isNotEmpty ? chapters.length : (existing?.totalChapters ?? 0),
-          ),
-          currentChapterIndex: Value(existing?.currentChapterIndex ?? 0),
-          currentChapterTitle: Value(
-            existing?.currentChapterTitle.isNotEmpty == true
-                ? existing!.currentChapterTitle
-                : (chapters.isNotEmpty ? chapters.first.title : ''),
-          ),
-          currentCharOffset: Value(existing?.currentCharOffset ?? 0),
-          hasEverRead: Value(existing?.hasEverRead ?? false),
-          isPinned: Value(existing?.isPinned ?? false),
-          isInShelf: Value((existing?.isInShelf ?? false) || putInShelf),
-          lastReadAt: Value(existing?.lastReadAt),
-          addedAt: Value(existing?.addedAt ?? (putInShelf ? now : null)),
-          updatedAt: Value(now),
-        ),
-      );
+        if (chapterRows != null) {
+          await (db.delete(db.chapters)..where((t) => t.bookId.equals(bookId))).go();
+          await db.batch((b) {
+            b.insertAll(db.chapters, chapterRows!, mode: InsertMode.insertOrReplace);
+          });
+          if (sameSourceRefresh != null) {
+            await ChapterCacheMigrator.remapProgressAndAnnotationsInTx(
+              db: db,
+              bookId: bookId,
+              refresh: sameSourceRefresh,
+            );
+          }
+        }
+      });
 
-      if (chapterRows != null) {
-        await (db.delete(db.chapters)..where((t) => t.bookId.equals(bookId))).go();
-        await db.batch((b) {
-          b.insertAll(db.chapters, chapterRows!, mode: InsertMode.insertOrReplace);
-        });
-      }
+      return (await db.getBookById(bookId))!;
     });
-
-    return (await db.getBookById(bookId))!;
   }
 
   /// 加入或移出书架（移出先改标志位，撤销超时后再真正提交物理删除）
