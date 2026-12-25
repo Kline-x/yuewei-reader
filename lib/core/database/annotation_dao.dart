@@ -2,7 +2,10 @@ import 'dart:math' as math;
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'app_database.dart';
+import 'chapter_remap_helper.dart';
 import 'db_migrations.dart';
+
+export 'chapter_remap_helper.dart';
 
 /// 跨书笔记聚合视图模型（关联书籍名称、作者与在架状态）
 @immutable
@@ -32,51 +35,6 @@ class AnnotationWithBook {
   @override
   int get hashCode =>
       Object.hash(annotation, bookTitle, bookAuthor, isInShelf);
-}
-
-/// 章节标题规范化（trim 并折叠连续空白为单个空格）
-String normalizeChapterTitleSpaces(String raw) =>
-    raw.trim().replaceAll(RegExp(r'\s+'), ' ');
-
-/// 章节标题紧凑规范化（移除空白及常见标点分隔符）
-String normalizeChapterTitleCompact(String raw) =>
-    raw.replaceAll(RegExp(r'[\s：:【】\[\]]'), '');
-
-/// 根据新目录匹配章节（优先规范化空白精确匹配，再降级紧凑/包含匹配，未命中则安全 clamp）
-({int index, String title, bool matched}) resolveRemappedChapter(
-  List<({int index, String title})> chapters,
-  String targetTitle,
-  int fallbackIndex,
-) {
-  if (chapters.isEmpty) {
-    return (index: 0, title: targetTitle, matched: false);
-  }
-  final cleanSpaces = normalizeChapterTitleSpaces(targetTitle);
-  if (cleanSpaces.isNotEmpty) {
-    for (final ch in chapters) {
-      if (normalizeChapterTitleSpaces(ch.title) == cleanSpaces) {
-        return (index: ch.index, title: ch.title, matched: true);
-      }
-    }
-  }
-  final cleanCompact = normalizeChapterTitleCompact(targetTitle);
-  if (cleanCompact.isNotEmpty) {
-    for (final ch in chapters) {
-      if (normalizeChapterTitleCompact(ch.title) == cleanCompact) {
-        return (index: ch.index, title: ch.title, matched: true);
-      }
-    }
-    for (final ch in chapters) {
-      final cand = normalizeChapterTitleCompact(ch.title);
-      if (cand.isNotEmpty &&
-          (cand.contains(cleanCompact) || cleanCompact.contains(cand))) {
-        return (index: ch.index, title: ch.title, matched: true);
-      }
-    }
-  }
-  final clampedPos = fallbackIndex.clamp(0, chapters.length - 1);
-  final fallback = chapters[clampedPos];
-  return (index: fallback.index, title: fallback.title, matched: false);
 }
 
 /// 划线批注表 DAO 扩展（基于 AppDatabase 提供响应式查询、软删与换源重映射）

@@ -9,6 +9,10 @@ import '../../../design_system/tokens/soft_metrics.dart';
 import '../../../design_system/tokens/soft_tokens.dart';
 import '../../sources/domain/book_match_models.dart';
 import '../../sources/domain/book_source_rule.dart';
+import '../domain/chinese_variant_converter.dart';
+import 'reader_source_match_helper.dart';
+
+export 'reader_source_match_helper.dart';
 
 class _SourceProbeCandidate {
   const _SourceProbeCandidate({
@@ -77,6 +81,7 @@ class _ReaderSourceSheetState extends ConsumerState<ReaderSourceSheet> {
   final CancelToken _cancelToken = CancelToken();
   final List<_SourceProbeCandidate> _candidates = [];
   StreamSubscription<SourceSearchHit>? _sub;
+  Completer<void>? _streamDone;
   bool _probing = true;
   bool _switching = false;
 
@@ -90,6 +95,9 @@ class _ReaderSourceSheetState extends ConsumerState<ReaderSourceSheet> {
   void dispose() {
     _sub?.cancel();
     _sub = null;
+    if (_streamDone != null && !_streamDone!.isCompleted) {
+      _streamDone!.complete();
+    }
     if (!_cancelToken.isCancelled) _cancelToken.cancel('关闭换源面板');
     super.dispose();
   }
@@ -101,46 +109,75 @@ class _ReaderSourceSheetState extends ConsumerState<ReaderSourceSheet> {
     if (!mounted) return;
     final targetTitleKey = SourceSearchHit.normalizeBookKey(widget.bookTitle);
     final targetAuthorKey = SourceSearchHit.normalizeBookKey(widget.bookAuthor);
+    final targetAnon = SourceSearchHit.isPlaceholderAuthor(widget.bookAuthor);
+    final searchKeyword = ChineseVariantConverter.convert(
+      widget.bookTitle,
+      ChineseVariantMode.simplified,
+    );
 
     final ruleMap = {for (final r in rules) r.id: r};
+    final attemptedUrls = <String>{};
     final futures = <Future<void>>[];
+    final done = Completer<void>();
+    _streamDone = done;
 
     final sub = crawler
-        .searchStream(rules, widget.bookTitle, cancelToken: _cancelToken)
-        .listen((hit) {
-      if (!mounted) return;
-      final titleMatch = hit.cleanTitle == targetTitleKey ||
-          hit.cleanTitle.contains(targetTitleKey);
-      final authorMatch = targetAuthorKey.isEmpty ||
-          hit.cleanAuthor.isEmpty ||
-          hit.cleanAuthor == targetAuthorKey;
-      if (!titleMatch || !authorMatch) return;
-      if (_candidates.any((c) => c.rule.id == hit.sourceId)) return;
+        .searchStream(rules, searchKeyword, cancelToken: _cancelToken)
+        .listen(
+      (hit) {
+        if (!mounted) return;
+        if (!ReaderSourceMatchHelper.isSearchHitCandidate(
+          hit: hit,
+          targetTitleKey: targetTitleKey,
+          targetAuthorKey: targetAuthorKey,
+          targetAnon: targetAnon,
+        )) {
+          return;
+        }
+        if (_candidates.any((c) => c.rule.id == hit.sourceId)) return;
+        if (!attemptedUrls.add('${hit.sourceId}|${hit.bookUrl}')) return;
 
-      final rule = ruleMap[hit.sourceId];
-      if (rule == null) return;
+        final rule = ruleMap[hit.sourceId];
+        if (rule == null) return;
 
-      final task = crawler
-          .fetchBookDetailAndToc(rule, hit.bookUrl, cancelToken: _cancelToken)
-          .then((res) {
-        if (!mounted || res.chapters.isEmpty) return;
-        setState(() {
-          _candidates.add(
-            _SourceProbeCandidate(
-              rule: rule,
-              hit: hit,
-              chapters: res.chapters,
-              latencyMs: res.latencyMs,
-            ),
-          );
-          _candidates.sort((a, b) => a.latencyMs.compareTo(b.latencyMs));
-        });
-      }).catchError((_) {});
-      futures.add(task);
-    });
+        final task = crawler
+            .fetchBookDetailAndToc(rule, hit.bookUrl, cancelToken: _cancelToken)
+            .then((res) {
+          if (!mounted || res.chapters.isEmpty) return;
+          if (!ReaderSourceMatchHelper.matchesDetailAuthor(
+            detailAuthor: res.detail.author,
+            targetAuthorKey: targetAuthorKey,
+            targetAnon: targetAnon,
+          )) {
+            return;
+          }
+          final enrichedHit =
+              ReaderSourceMatchHelper.enrichFromDetail(hit, res.detail);
+          setState(() {
+            if (_candidates.any((c) => c.rule.id == rule.id)) return;
+            _candidates.add(
+              _SourceProbeCandidate(
+                rule: rule,
+                hit: enrichedHit,
+                chapters: res.chapters,
+                latencyMs: res.latencyMs,
+              ),
+            );
+            _candidates.sort((a, b) => a.latencyMs.compareTo(b.latencyMs));
+          });
+        }).catchError((_) {});
+        futures.add(task);
+      },
+      onDone: () {
+        if (!done.isCompleted) done.complete();
+      },
+      onError: (_) {
+        if (!done.isCompleted) done.complete();
+      },
+    );
     _sub = sub;
 
-    await sub.asFuture<void>().catchError((_) {});
+    await done.future;
     await Future.wait(futures);
     if (mounted) setState(() => _probing = false);
   }

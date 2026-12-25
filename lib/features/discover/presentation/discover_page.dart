@@ -36,7 +36,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   bool _searching = false;
   String _lastQuery = '';
   int _enabledSourceCount = 0;
-  final Map<String, List<SourceSearchHit>> _groupedHits = {};
+  final List<SourceSearchHit> _rawHits = [];
+  final Set<String> _seenHitKeys = {};
 
   @override
   void initState() {
@@ -86,7 +87,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       _hasSearched = true;
       _searching = rules.isNotEmpty;
       _lastQuery = query;
-      _groupedHits.clear();
+      _rawHits.clear();
+      _seenHitKeys.clear();
     });
 
     if (rules.isEmpty) return;
@@ -97,13 +99,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         .listen(
       (hit) {
         if (!mounted || epoch != _searchEpoch) return;
-        final key = '${hit.cleanTitle}__${hit.cleanAuthor}';
+        final dedupKey = '${hit.sourceId}|${hit.bookUrl}';
+        if (!_seenHitKeys.add(dedupKey)) return;
         setState(() {
-          final bucket = _groupedHits.putIfAbsent(key, () => []);
-          if (!bucket.any((b) => b.sourceId == hit.sourceId)) {
-            bucket.add(hit);
-            bucket.sort((a, b) => a.latencyMs.compareTo(b.latencyMs));
-          }
+          _rawHits.add(hit);
         });
       },
       onDone: () {
@@ -127,30 +126,13 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       _hasSearched = false;
       _searching = false;
       _lastQuery = '';
-      _groupedHits.clear();
+      _rawHits.clear();
+      _seenHitKeys.clear();
     });
   }
 
-  List<AggregatedBookMatch> get _aggregatedList {
-    final list = _groupedHits.values
-        .map(
-          (hits) => AggregatedBookMatch(
-            cleanTitle: hits.first.cleanTitle,
-            cleanAuthor: hits.first.cleanAuthor,
-            hits: List.unmodifiable(hits),
-          ),
-        )
-        .toList();
-    list.sort((a, b) {
-      final exactA = a.cleanTitle == SourceSearchHit.normalizeBookKey(_lastQuery) ? 0 : 1;
-      final exactB = b.cleanTitle == SourceSearchHit.normalizeBookKey(_lastQuery) ? 0 : 1;
-      if (exactA != exactB) return exactA.compareTo(exactB);
-      final cmpCnt = b.sourceCount.compareTo(a.sourceCount);
-      if (cmpCnt != 0) return cmpCnt;
-      return a.fastestLatencyMs.compareTo(b.fastestLatencyMs);
-    });
-    return list;
-  }
+  List<AggregatedBookMatch> get _aggregatedList =>
+      BookMatchAggregator.aggregate(_rawHits, query: _lastQuery);
 
   @override
   Widget build(BuildContext context) {

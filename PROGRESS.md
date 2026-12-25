@@ -20,6 +20,7 @@
 | **v1.3.2** | `1.3.2+7` | 已完成 | 笔趣阁ZWX 全量分页/重抓修复与标准月历心流热力图重构 | `189/189` 测试 · `0` analyze issues · `224` 文件最大 `348` 行 · K60 双主题零缺陷 |
 | **v1.3.3** | `1.3.3+8` | 已完成 | 修复更新缓存错装旧版漏洞、强制 SHA-256 校检与版本化产物命名 | `190/190` 测试 · `0` analyze issues · `224` 文件最大 `348` 行 · 解除 macOS 阻塞发版 |
 | **v1.3.4** | `1.3.4+9` | 已完成 | 重构目录固定行高居中定位与中阿数字高亮搜索、对齐书内搜索偏移、修复顶栏返回拦截 | `199/199` 测试 · `0` analyze issues · `229` 文件最大 `348` 行 · K60 两轮零缺陷 · 独立审计 `ZERO_ISSUES` |
+| **书源与换源加固** | `main` | 已完成 | 新增直连正序源「3Q读书网」、受控 3xx 重定向、废弃内置源事务清理、两级纯函数聚合与跨简繁/中阿章号换源对齐 | `210/210` 测试 · `0` analyze issues · `234` 文件最大 `348` 行 · K60 两轮零缺陷 · 独立审计 `ZERO_ISSUES` |
 
 ---
 
@@ -199,3 +200,16 @@
   - 单元测试：`flutter test --timeout 120s` **199/199**（新增 `reader_catalog_search_and_locate_test.dart` 与 `reader_in_book_search_and_scroll_locate_test.dart`）全绿通过。
   - 独立高阶只读审计：4 轮隔离逐行复审最终签发 **`ZERO_ISSUES`**。
   - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：两轮 Release 签名包覆盖安装实测通过；首轮验证本地书（6 章）及真实在线超长篇 `斗破苍穹`（`1663` 章，未加入书架）打开/键盘收起/倒序下第 800 章均 **0 像素**垂直居中误差、搜索归零置顶高亮与跳章自动收起菜单；二轮（`arm64-v8a` Release `30.3 MB`）验证 `搜索章节名或章号…` 无截断及菜单展开态点击顶栏返回箭头一步直退书架，`adb logcat` 全程零应用崩溃与零异常。
+
+### 书源生态与换源重映射专项加固 — 新增直连正序全本源「3Q读书网」与网络/聚合/换源全链路加固
+- **核心交付**：
+  - **新增真机直连正序全本源「3Q读书网」**：新增 `builtin_sources_verified.dart`（`builtin_3qdu`，`https://www.3qdu.org`，`sk.3qdu.org` 同源主站，Tengine 直连零 Cloudflare，GBK POST 搜索、`.muluxiala` 分页目录、`.nrset` 正文多页拼接），纳入 `BuiltinSources.all`（共 13 组），解决《密教家族到神国王朝》第 226 章《白骨之谷》及后续章节在旧源中段落乱序问题。
+  - **受控 3xx 重定向与安全防泄漏**：`AppHttpClient.fetchText` 显式禁用底层自动跟跳并由受控 5 跳循环统一接管（仅跟随 `{301, 302, 303, 307, 308}`、`301/302/303` POST 转 GET、`307/308` 禁止跨源重发 POST 请求体、严格 `http/https` 白名单与 `try/catch` 解析、`HTTPS→HTTP` 剥离与跨源缩减 `Referer`、片段归一防环），`receiveTimeout` 调整为 `12s` 增强动态检索韧性。
+  - **废弃内置源原子清理与两级纯函数搜索聚合**：`SourceRepository.ensureBuiltinSourcesSeeded` 整段纳入 `db.transaction`，仅查 `books.sourceId` 去重列并在删除时加 `isBuiltin = true` 双重守卫；新增 `BookMatchAggregator.aggregate` 两级映射（`cleanTitle -> cleanAuthor -> sourceId`），彻底消除分隔符前缀碰撞、多作者抢吞匿名源与到达顺序敏感。
+  - **换源并发去重、详情作者二次校验与跨简繁/中阿章号重映射**：拆分 `reader_source_match_helper.dart` 拦截空书名与 `< 4` 字短书名误匹配、`ReaderSourceSheet` 增加 `attemptedUrls` 与写前二次 `sourceId` 去重、拉取详情后二次核验真实作者并回填匿名作者、`Completer` 显式收敛防挂起；拆分 `chapter_remap_helper.dart`（由 `annotation_dao.dart` 导出兼容），支持全角数字、简体归一、中文/阿拉伯章号对齐及前导卷号/短标题防劫持。
+- **实测门禁与真机验收指标**：
+  - 代码体积门禁：`lib/` 与 `test/` 共 **234 个**非生成 `.dart` 文件，**100% 严格 `<= 350` 行**（单文件最大 `test/tts_engine_test.dart` **348 行**，累计 **57,786 行**）。
+  - 静态分析：`flutter analyze` **0 issues**。
+  - 单元测试：`flutter test -j 2 --timeout=90s` **210/210**（新增 `verified_sources_and_variant_switch_test.dart` 与 `audit_hardening_regression_test.dart`）全绿通过。
+  - 独立高阶只读审计：2 轮隔离深度复审（全量修复首轮 8 项 P1 与 8 项 P2）最终签发 **`ZERO_ISSUES`**。
+  - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：两轮 `arm64-v8a` Release APK（`30.3 MB`）覆盖安装实测通过；验证书源生态管理自动清理废弃源为 `全部 (13)`、`3Q读书网` 绿灯直连 `722ms`、探索页聚合搜索归并、详情页与阅读器换源首位/前列探出 `3Q读书网 (175ms~185ms · 共 549 章)`、第 226 章《白骨之谷》（12 页）与第 227 章《迷雾杀局》（10 页）纯简体正序连贯、以及 `3Q读书网 ↔ 求书网/去读书网` 双向跨中阿章号精准重映射，`adb logcat` 全程零应用崩溃。

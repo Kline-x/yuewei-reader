@@ -18,39 +18,67 @@ class SourceRepository {
 
   /// 首次启动及版本升级同步预置精品书源（保留用户启停状态与健康评分，自动升级内置规则结构）
   Future<void> ensureBuiltinSourcesSeeded() async {
-    final existing = await db.select(db.bookSources).get();
-    final existingMap = {for (final e in existing) e.id: e};
+    await db.transaction(() async {
+      final existing = await db.select(db.bookSources).get();
+      final existingMap = {for (final e in existing) e.id: e};
 
-    for (final src in BuiltinSources.all) {
-      final old = existingMap[src.id];
-      if (old == null) {
-        await db.into(db.bookSources).insertOnConflictUpdate(
-              BookSourcesCompanion.insert(
-                id: src.id,
-                name: src.name,
-                baseUrl: src.baseUrl,
-                groupName: Value(src.groupName),
-                charset: Value(src.charset),
-                enabled: Value(src.enabled),
-                isBuiltin: const Value(true),
-                ruleJson: src.toJsonString(),
-                healthScore: const Value(100),
-              ),
-            );
-      } else if (old.isBuiltin) {
-        final syncedRule = src.copyWith(enabled: old.enabled, isBuiltin: true);
-        await (db.update(db.bookSources)..where((t) => t.id.equals(src.id)))
-            .write(
-          BookSourcesCompanion(
-            name: Value(src.name),
-            baseUrl: Value(src.baseUrl),
-            groupName: Value(src.groupName),
-            charset: Value(src.charset),
-            ruleJson: Value(syncedRule.toJsonString()),
-          ),
-        );
+      for (final src in BuiltinSources.all) {
+        final old = existingMap[src.id];
+        if (old == null) {
+          await db.into(db.bookSources).insertOnConflictUpdate(
+                BookSourcesCompanion.insert(
+                  id: src.id,
+                  name: src.name,
+                  baseUrl: src.baseUrl,
+                  groupName: Value(src.groupName),
+                  charset: Value(src.charset),
+                  enabled: Value(src.enabled),
+                  isBuiltin: const Value(true),
+                  ruleJson: src.toJsonString(),
+                  healthScore: const Value(100),
+                ),
+              );
+        } else if (old.isBuiltin) {
+          final syncedRule = src.copyWith(enabled: old.enabled, isBuiltin: true);
+          await (db.update(db.bookSources)..where((t) => t.id.equals(src.id)))
+              .write(
+            BookSourcesCompanion(
+              name: Value(src.name),
+              baseUrl: Value(src.baseUrl),
+              groupName: Value(src.groupName),
+              charset: Value(src.charset),
+              ruleJson: Value(syncedRule.toJsonString()),
+            ),
+          );
+        }
       }
-    }
+
+      // 清理已从预置清单下线且未被本地书籍记录引用的废弃内置源（绝不触碰用户自定义导入源）
+      final activeBuiltinIds = BuiltinSources.all.map((s) => s.id).toSet();
+      final obsoleteBuiltins = existing
+          .where((e) => e.isBuiltin && !activeBuiltinIds.contains(e.id))
+          .toList();
+      if (obsoleteBuiltins.isNotEmpty) {
+        final usedQuery = db.selectOnly(db.books, distinct: true)
+          ..addColumns([db.books.sourceId]);
+        final usedRows = await usedQuery.get();
+        final usedSourceIds = usedRows
+            .map((row) => row.read(db.books.sourceId))
+            .whereType<String>()
+            .toSet();
+        final deletableIds = obsoleteBuiltins
+            .map((o) => o.id)
+            .where((id) => !usedSourceIds.contains(id))
+            .toList();
+        if (deletableIds.isNotEmpty) {
+          await (db.delete(db.bookSources)
+                ..where(
+                  (t) => t.id.isIn(deletableIds) & t.isBuiltin.equals(true),
+                ))
+              .go();
+        }
+      }
+    });
   }
 
   Stream<List<BookSource>> watchAllSources() => db.watchAllSources();

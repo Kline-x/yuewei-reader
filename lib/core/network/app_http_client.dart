@@ -13,7 +13,7 @@ class AppHttpClient {
     return Dio(
       BaseOptions(
         connectTimeout: const Duration(seconds: 8),
-        receiveTimeout: const Duration(seconds: 9),
+        receiveTimeout: const Duration(seconds: 12),
         sendTimeout: const Duration(seconds: 6),
         followRedirects: true,
         maxRedirects: 5,
@@ -84,7 +84,24 @@ class AppHttpClient {
     return Uri.encodeQueryComponent(input);
   }
 
-  /// 发起请求并自动解码响应体，同时测量真实往返延迟（毫秒）
+  static const Set<int> _redirectStatuses = {301, 302, 303, 307, 308};
+
+  static bool _isSameOrigin(Uri a, Uri b) =>
+      a.scheme.toLowerCase() == b.scheme.toLowerCase() &&
+      a.host.toLowerCase() == b.host.toLowerCase() &&
+      a.port == b.port;
+
+  static String? _resolveRedirectReferer(Uri from, Uri to) {
+    if (from.scheme.toLowerCase() == 'https' &&
+        to.scheme.toLowerCase() == 'http') {
+      return null;
+    }
+    return _isSameOrigin(from, to) ? from.toString() : '${from.origin}/';
+  }
+
+  static String _canonicalVisitKey(Uri uri) => uri.removeFragment().toString();
+
+  /// 发起请求并自动解码响应体（禁用底层跟跳并由受控 3xx 循环接管，校验协议白名单与防 Referer 泄漏）
   Future<HttpFetchResult> fetchText(
     String url, {
     String method = 'GET',
@@ -95,50 +112,118 @@ class AppHttpClient {
     CancelToken? cancelToken,
   }) async {
     final sw = Stopwatch()..start();
-    final isPost = method.toUpperCase() == 'POST';
     final isGbkHint = charsetHint.trim().toLowerCase().contains('gb');
-    final headers = <String, dynamic>{};
-    if (referer != null && referer.isNotEmpty) {
-      headers['Referer'] = referer;
-    }
-    if (isPost) {
-      headers['Content-Type'] = isGbkHint
-          ? 'application/x-www-form-urlencoded; charset=gbk'
-          : 'application/x-www-form-urlencoded';
-    }
+    var currentUrl = url;
+    var currentMethod = method.toUpperCase() == 'POST' ? 'POST' : 'GET';
+    String? currentBody = currentMethod == 'POST' ? body : null;
+    var currentReferer = referer;
+    final initialUri = Uri.tryParse(currentUrl);
+    final visitedRedirects = <String>{
+      initialUri != null ? _canonicalVisitKey(initialUri) : currentUrl,
+    };
 
-    final Object? requestData;
-    if (!isPost || body == null) {
-      requestData = null;
-    } else if (isGbkHint) {
-      requestData = _encodeGbkSafe(body);
-    } else {
-      requestData = body;
+    late Response<List<int>> resp;
+    String? redirectError;
+    for (var hop = 0; hop <= 5; hop++) {
+      final isPost = currentMethod == 'POST';
+      final headers = <String, dynamic>{};
+      if (currentReferer != null && currentReferer.isNotEmpty) {
+        headers['Referer'] = currentReferer;
+      }
+      if (isPost) {
+        headers['Content-Type'] = isGbkHint
+            ? 'application/x-www-form-urlencoded; charset=gbk'
+            : 'application/x-www-form-urlencoded';
+      }
+
+      final Object? requestData;
+      if (!isPost || currentBody == null) {
+        requestData = null;
+      } else if (isGbkHint) {
+        requestData = _encodeGbkSafe(currentBody);
+      } else {
+        requestData = currentBody;
+      }
+
+      final options = Options(
+        method: currentMethod,
+        headers: headers,
+        followRedirects: false,
+        maxRedirects: 0,
+        responseType: ResponseType.bytes,
+        sendTimeout: timeout,
+        receiveTimeout: timeout,
+      );
+
+      resp = await _dio.request<List<int>>(
+        currentUrl,
+        data: requestData,
+        options: options,
+        cancelToken: cancelToken,
+      );
+
+      final code = resp.statusCode ?? 0;
+      if (_redirectStatuses.contains(code)) {
+        if (hop >= 5) {
+          redirectError = '重定向超过 5 次';
+          break;
+        }
+        final locList = resp.headers['location'];
+        final loc =
+            (locList != null && locList.isNotEmpty) ? locList.first.trim() : '';
+        if (loc.isEmpty) {
+          redirectError = '重定向缺少 Location 头';
+          break;
+        }
+        final baseUri = resp.realUri.hasScheme
+            ? resp.realUri
+            : Uri.tryParse(currentUrl);
+        if (baseUri == null) {
+          redirectError = '非法重定向源地址';
+          break;
+        }
+        Uri nextUri;
+        try {
+          nextUri = baseUri.resolve(loc);
+        } catch (_) {
+          redirectError = '非法重定向 Location: $loc';
+          break;
+        }
+        final isHttp =
+            nextUri.isScheme('http') || nextUri.isScheme('https');
+        if (!isHttp || nextUri.host.isEmpty) {
+          redirectError = '拒绝非 HTTP(S) 重定向目标: ${nextUri.scheme}';
+          break;
+        }
+        if ((code == 307 || code == 308) &&
+            isPost &&
+            !_isSameOrigin(baseUri, nextUri)) {
+          redirectError = '拒绝跨源重发 POST 请求体';
+          break;
+        }
+        if (!visitedRedirects.add(_canonicalVisitKey(nextUri))) {
+          redirectError = '检测到循环重定向';
+          break;
+        }
+        currentReferer = _resolveRedirectReferer(baseUri, nextUri);
+        currentUrl = nextUri.toString();
+        if (code == 301 || code == 302 || code == 303) {
+          currentMethod = 'GET';
+          currentBody = null;
+        }
+        continue;
+      }
+      break;
     }
-
-    final options = Options(
-      method: isPost ? 'POST' : 'GET',
-      headers: headers,
-      responseType: ResponseType.bytes,
-      sendTimeout: timeout,
-      receiveTimeout: timeout,
-    );
-
-    final resp = await _dio.request<List<int>>(
-      url,
-      data: requestData,
-      options: options,
-      cancelToken: cancelToken,
-    );
     sw.stop();
 
     final statusCode = resp.statusCode ?? 0;
     final bytes = resp.data ?? const <int>[];
-    if (statusCode >= 400 || bytes.isEmpty) {
+    if (redirectError != null || statusCode >= 300 || bytes.isEmpty) {
       throw DioException(
         requestOptions: resp.requestOptions,
         response: resp,
-        message: 'HTTP $statusCode',
+        message: redirectError ?? 'HTTP $statusCode',
       );
     }
 
@@ -148,11 +233,14 @@ class AppHttpClient {
       contentType: contentType,
       charsetHint: charsetHint,
     );
+    final resolvedFinalUrl = resp.realUri.toString().isNotEmpty
+        ? resp.realUri.toString()
+        : currentUrl;
     return HttpFetchResult(
       body: decoded,
       latencyMs: sw.elapsedMilliseconds,
       statusCode: statusCode,
-      finalUrl: resp.realUri.toString(),
+      finalUrl: resolvedFinalUrl,
     );
   }
 

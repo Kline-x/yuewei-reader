@@ -290,7 +290,11 @@ void main() {
       for (final src in BuiltinSources.all) {
         expect(seenIds.add(src.id), isTrue);
         expect(src.isBuiltin, isTrue);
-        expect(src.search.urlTemplate, contains('{key}'));
+        expect(
+          src.search.urlTemplate.contains('{key}') ||
+              src.search.bodyTemplate.contains('{key}'),
+          isTrue,
+        );
         expect(BookSourceRule.fromJsonString(src.toJsonString()).id, src.id);
       }
       expect(seenIds, containsAll(const ['builtin_biquge7', 'builtin_biqugezwx', 'builtin_yetianlian', 'builtin_sto66', 'builtin_kk169']));
