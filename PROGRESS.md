@@ -23,7 +23,7 @@
 | **v1.3.5** | `1.3.5+10` | 已完成 | 新增直连正序源「3Q读书网」、受控 3xx 重定向、废弃内置源事务清理、两级纯函数聚合与跨简繁/中阿章号换源对齐 | `210/210` 测试 · `0` analyze issues · `234` 文件最大 `348` 行 · K60 两轮零缺陷 · 独立审计 `ZERO_ISSUES` |
 | **v1.3.6** | `1.3.6+11` | 已完成 | 新增真机直连正序全本源「抖音小说」「手机小说」（正序精选增至 3 组 / 总计 15 组）与全链路占位封面自愈清洗 | `212/212` 测试 · `0` analyze issues · `234` 文件最大 `348` 行 · K60 真机零缺陷 · 独立审计 `ZERO_ISSUES` |
 | **v1.3.7** | `1.3.7+12` | 已完成 | 彻底清除正文单/双转义样式噪声标记（如 `&lt;b&gt;in&lt;/b&gt;`）并支持老缓存无损自愈与括号重复章名去重 | `213/213` 测试 · `0` analyze issues · `234` 文件最大 `348` 行 · K60 真机零缺陷 · 独立审计 `ZERO_ISSUES` |
-| **v1.3.8 (待发版)** | `main` | 已完成 | 智能缺章检测与多源一键自动补全（DB v6、`BookStorageLock` 串行锁、跨源阅读/缓存/听书/追更全打通） | `229/229` 测试 · `0` analyze issues · `246` 文件最大 `349` 行 · K60 两轮零缺陷 · 四轮独立审计 `ZERO_ISSUES` |
+| **v1.3.8** | `1.3.8+13` | 已完成 | 智能缺章检测与多源一键自动补全（DB v6、`BookStorageLock` 串行锁、跨源阅读/缓存/听书/追更全打通） | `229/229` 测试 · `0` analyze issues · `246` 文件最大 `349` 行 · K60 两轮零缺陷 · 四轮独立审计 `ZERO_ISSUES` |
 
 ---
 
@@ -241,7 +241,7 @@
   - 独立高阶只读审计：两轮复审（全量修复首轮 3 项正则跨界与图片令牌 P1 缺陷）最终签发 **`ZERO_ISSUES`**。
   - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：`arm64-v8a` Release APK（`30.3 MB`）覆盖安装实测通过，验证《密教家族到神国王朝》第 284 章（老缓存免清自愈）与第 279 章开头 `&lt;b&gt;in&lt;/b&gt;` 彻底消除且 `adb logcat` 全程零崩溃。
 
-### 智能缺章检测与多源一键自动补全迭代（DB `v6` · 待发版 `v1.3.8`）
+### v1.3.8 迭代 — 智能缺章检测与多源一键自动补全 (`1.3.8+13` / `v1.3.8`)
 - **核心交付**：
   - **数据库 Schema 无损升级 `v5 -> v6`**（[tables.dart](lib/core/database/tables.dart)、[app_database.dart](lib/core/database/app_database.dart)、[db_migrations.dart](lib/core/database/db_migrations.dart)）：`Chapters` 新增可空列 `supplementSourceId` 标记跨源补全章归属，新增 `getChapterAt` 单章主键查询，幂等列检测保障 `v1~v5` 存量库无损升级。
   - **智能缺章检测与多源择优补全引擎**（[chapter_gap_detector.dart](lib/features/reader/domain/chapter_gap_detector.dart)、[chapter_gap_supplement_planner.dart](lib/features/reader/domain/chapter_gap_supplement_planner.dart)、[chapter_gap_supplement_service.dart](lib/features/reader/domain/chapter_gap_supplement_service.dart)、[chapter_gap_supplement_applier.dart](lib/features/reader/domain/chapter_gap_supplement_applier.dart)）：
