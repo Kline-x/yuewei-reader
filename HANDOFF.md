@@ -14,7 +14,7 @@
 | **历史隔离说明** | `/Users/yang/Documents/code/vibCoding/novel_reader_flutter` 为历史独立仓库，**严禁在本项目任务中修改或写入** |
 | **Flutter 版本** | `3.47.4` (`stable` channel) |
 | **Dart SDK 约束** | `^3.13.3` |
-| **应用版本** | `1.3.6+11` (`pubspec.yaml`) |
+| **应用版本** | `1.3.7+12` (`pubspec.yaml`) |
 | **Android 标识** | `applicationId = "com.kline.yuewei"`、`namespace = "com.kline.yuewei_reader"`、`JavaVersion.VERSION_17` |
 | **iOS 标识** | `CFBundleDisplayName = "阅微"`、`IPHONEOS_DEPLOYMENT_TARGET = 15.0` |
 

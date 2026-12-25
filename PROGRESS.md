@@ -22,6 +22,7 @@
 | **v1.3.4** | `1.3.4+9` | 已完成 | 重构目录固定行高居中定位与中阿数字高亮搜索、对齐书内搜索偏移、修复顶栏返回拦截 | `199/199` 测试 · `0` analyze issues · `229` 文件最大 `348` 行 · K60 两轮零缺陷 · 独立审计 `ZERO_ISSUES` |
 | **v1.3.5** | `1.3.5+10` | 已完成 | 新增直连正序源「3Q读书网」、受控 3xx 重定向、废弃内置源事务清理、两级纯函数聚合与跨简繁/中阿章号换源对齐 | `210/210` 测试 · `0` analyze issues · `234` 文件最大 `348` 行 · K60 两轮零缺陷 · 独立审计 `ZERO_ISSUES` |
 | **v1.3.6** | `1.3.6+11` | 已完成 | 新增真机直连正序全本源「抖音小说」「手机小说」（正序精选增至 3 组 / 总计 15 组）与全链路占位封面自愈清洗 | `212/212` 测试 · `0` analyze issues · `234` 文件最大 `348` 行 · K60 真机零缺陷 · 独立审计 `ZERO_ISSUES` |
+| **v1.3.7** | `1.3.7+12` | 已完成 | 彻底清除正文单/双转义样式噪声标记（如 `&lt;b&gt;in&lt;/b&gt;`）并支持老缓存无损自愈与括号重复章名去重 | `213/213` 测试 · `0` analyze issues · `234` 文件最大 `348` 行 · K60 真机零缺陷 · 独立审计 `ZERO_ISSUES` |
 
 ---
 
@@ -222,10 +223,19 @@
     - **手机小说**（`builtin_shoujix`，`https://www.shoujix.com`，GBK，Tengine 直连）：POST `/search/`（5 字及以上书名秒出）、7 页全本目录与同款 XPath 双 `<dt>`/单 `<dt>` 回退及正文分页，548 章全本纯简体正序。
     - 「正序精选」分组扩展至 **3 组**（3Q读书网 / 抖音小说 / 手机小说），全仓内置书源共计 **15 组**。
   - **全链路站方占位封面清洗与旧书自愈**：`BookMetadataSanitizer.sanitizeCoverUrl` 拦截 `no[-_]?cover` / `default[-_]?cover` / `no[-_]?img` / `no[-_]?pic` 等占位图且不误伤 `monocover.jpg`/`nocover2.jpg`；贯穿 `SourceCrawlerService`、`SourceCrawlerHelpers`（先洗主封面再回退 `og:image`）、`AggregatedBookMatch.bestCoverUrl`、`BookDetailLoader` 与 `ShelfRepository.ensureBookWithChapters`，彻底防止占位图覆盖真封面并自愈存量旧书记录。
-  - **正文管道转义样式噪声双层净洗**（后续补丁）：`ContentPipeline.stripEscapedInlineMarkup` 引入不跨尖括号实体的有界懒惰正则与最多 3 轮嵌套收敛，彻底剔除 `抖音小说`、`3Q读书网`、`手机小说` 等站方章首残留的单/双转义噪声标记（如 `&amp;lt;b&amp;gt;in&amp;lt;/b&amp;gt;`、`&lt;b&gt;in&lt;/b&gt;`、`<b>in</b>`），同时保留 `sub`/`sup` 及正常中文与普通实体；同步接入 `processHtmlToParagraphs`（扩充 `_normalizeTitle` 括号兼容）与 `parseCachedText`（复用 `isImageTokenParagraph` 保护图片令牌并让老缓存即刻无损自愈）；全量单测升至 **213/213**、独立审计 **`ZERO_ISSUES`**、真机实拍第 284 章老缓存与第 279 章均彻底净洗且 `logcat` 零崩溃。
 - **实测门禁与真机验收指标**：
   - 代码体积门禁：`lib/` 与 `test/` 共 **234 个**非生成 `.dart` 文件，**100% 严格 `<= 350` 行**（单文件最大 `test/tts_engine_test.dart` **348 行**，累计 **58,073 行**）。
   - 静态分析：`flutter analyze` **0 issues**。
   - 单元测试：`flutter test -j 2 --timeout=90s` **212/212** 全绿通过。
   - 独立高阶只读审计：两轮逐行复审（全量闭环 4 项 P2）最终签发 **`ZERO_ISSUES`**。
   - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：`arm64-v8a` Release APK（`30.3 MB`）覆盖安装实测通过；验证书源管理 `全部 (15)` 与 `正序精选 (3)` 全部绿灯直连（`3Q读书网 714ms` / `抖音小说 961ms` / `手机小说 843ms`）、换源面板首屏同现三源（`176ms`/`280ms`/`352ms` · `549/548/548 章`）、切源至 `手机小说` 与 `抖音小说` 均保留高清原封面不被 `nocover.jpg` 破坏、第 226 章《白骨之谷》（12 页）纯简体正序无广告，`adb logcat` 全程零崩溃。
+
+### v1.3.7 迭代 — 正文单/双转义样式噪声标记双层净洗与老缓存无损自愈 (`1.3.7+12` / `v1.3.7`)
+- **核心交付**：
+  - **正文管道转义样式噪声双层净洗**：`ContentPipeline.stripEscapedInlineMarkup` 引入不跨 `<`/`>`/`&lt;`/`&gt;`/`&amp;lt;`/`&amp;gt;` 的有界懒惰正则并最多 3 轮嵌套收敛，彻底剔除 `抖音小说`、`3Q读书网`、`手机小说` 等站方章首残留的单/双转义短样式噪声标记（如 `&amp;lt;b&amp;gt;in&amp;lt;/b&amp;gt;`、`&lt;b&gt;in&lt;/b&gt;`、`<b>in</b>`）及多层空壳，同时保留 `sub`/`sup` 及正常中文与普通尖括号实体；同步接入 `processHtmlToParagraphs`（扩充 `_normalizeTitle` 括号兼容）与 `parseCachedText`（复用 `isImageTokenParagraph` 保护图片令牌，已缓存旧章免重抓即刻自愈，阅读器/书内搜索/TTS 三端同口径）。
+- **实测门禁与真机验收指标**：
+  - 代码体积门禁：`lib/` 与 `test/` 共 **234 个**非生成 `.dart` 文件，**100% 严格 `<= 350` 行**（单文件最大 `test/tts_engine_test.dart` **348 行**）。
+  - 静态分析：`flutter analyze` **0 issues**。
+  - 单元测试：`flutter test -j 2 --timeout=90s` **213/213** 全绿通过。
+  - 独立高阶只读审计：两轮复审（全量修复首轮 3 项正则跨界与图片令牌 P1 缺陷）最终签发 **`ZERO_ISSUES`**。
+  - 真机 E2E 回归（Redmi K60 `22ecd9e7`）：`arm64-v8a` Release APK（`30.3 MB`）覆盖安装实测通过，验证《密教家族到神国王朝》第 284 章（老缓存免清自愈）与第 279 章开头 `&lt;b&gt;in&lt;/b&gt;` 彻底消除且 `adb logcat` 全程零崩溃。
